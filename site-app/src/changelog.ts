@@ -3,6 +3,26 @@ export type Release = { version: string; date: string; en: string[]; zh: string[
 
 export const CHANGELOG: Release[] = [
   {
+    "version": "0.1.4",
+    "date": "2026-12-14",
+    "en": [
+      "Double-tap `Shift` opens a file-and-code search scoped to the selected project, in three tabs (All / Files / Code). `Ctrl+P` keeps its job as the cross-project file picker.",
+      "Matching is plain substring with smart case; every hit shows its file name, containing folder, line number and the matched line, with the match highlighted. Opening a hit jumps to that line, selects the match and centres it. Already-open files are reused, so unsaved edits stay intact.",
+      "Search shares the `Ctrl+P` index and its skip rules, so `node_modules`, `dist`, `.git` and virtualenvs are not searched. Results page at 200 hits (20 per file) up to 2000, with \"load more\" and a hint to narrow the query at the cap.",
+      "Hits come from a new app-only `search_code` tool, so the model's tool list is unchanged.",
+      "The search dialog is wider and taller, with pill tabs, a search field that carries its own icon and focus underline, and roomier rows; each result shows its file name followed by a tinted pill for the containing folder instead of repeating the full path; in-flight searches show a loading spinner instead of a text ellipsis.",
+      "When a project spans several folders, results also name the root folder the hit belongs to (`backend/src/api/`), and the panel no longer dims the editor behind it."
+    ],
+    "zh": [
+      "双击 `Shift` 打开「文件 + 代码」搜索，只搜当前选中项目，顶部分「全部 / 文件 / 代码」三个标签；`Ctrl+P` 仍然是跨项目的文件打开方式，两者共存。",
+      "匹配为纯文本子串 + 智能大小写：关键词含大写时区分大小写；每条命中显示文件名、所在文件夹、行号与命中行，命中词高亮。打开后跳到命中行、选中命中词并居中，已打开的文件直接跳转且保留未保存修改。",
+      "复用 `Ctrl+P` 的索引与跳过规则，不搜 `node_modules`、`dist`、`.git`、虚拟环境等目录。结果先给 200 条（单文件最多 20 条），可「加载更多结果」，单次查询上限 2000 条，到顶提示细化关键词。",
+      "命中结果由新增的 `search_code` 工具返回，它对模型不可见（仅面板调用），模型的工具列表不变。",
+      "搜索弹窗更宽更高，标签改为药丸样式，输入框带搜索图标与焦点下划线，行高与间距整体放宽；每条结果显示「文件名 + 所在文件夹药丸」，不再重复完整的相对路径；搜索进行中用 loading 动画提示，不再是一行「正在搜索…」。",
+      "项目含多个根文件夹时，结果显示「根文件夹/子目录」（如 `backend/src/api/`），一眼看出命中来自哪个根；搜索面板不再给编辑器压暗色蒙层。"
+    ]
+  },
+  {
     "version": "0.1.3",
     "date": "2026-12-12",
     "en": [],

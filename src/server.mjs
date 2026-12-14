@@ -79,6 +79,14 @@ const INDEX_PAGE_BYTES = 128 * 1024;
 const INDEX_PAGE_ENTRIES = 4_000;
 // 翻页期间目录遍历结果缓存，避免每一页都重新扫盘；过期后下次 Ctrl+P 重新建立。
 const INDEX_CACHE_TTL_MS = 60_000;
+// 代码搜索（双击 Shift）：每次只回一小段命中，客户端按 next 游标继续取。
+// 单次查询总量封顶，避免一个过于宽泛的关键词把整个项目逐行扫完。
+const SEARCH_MAX_HITS = 2_000;
+const SEARCH_PAGE_HITS = 200;
+const SEARCH_PAGE_FILES = 800;
+const SEARCH_PER_FILE_HITS = 20;
+const SEARCH_LINE_CHARS = 400;
+const SEARCH_LINE_LEAD = 120;
 const TEXT_EXTENSIONS = new Set([
   '.txt', '.md', '.mdx', '.markdown',
   '.json', '.jsonc', '.json5', '.yaml', '.yml', '.toml', '.ini',
@@ -392,6 +400,99 @@ function fileKind(name) {
   if (IMAGE_EXTENSIONS.has(ext)) return 'image';
   if (TEXT_EXTENSIONS.has(ext) || ext === '') return 'text';
   return '';
+}
+
+/* ------------------------------------------------------------- code search */
+
+/**
+ * 当前项目里可搜索的文本文件（去重、按路径排序）。
+ * 复用 Ctrl+P 的索引缓存与跳过规则：node_modules、dist 等依赖/构建目录不进搜索。
+ */
+async function searchableFiles(project) {
+  const folders = [...new Set(project.folders)];
+  const seen = new Set();
+  const files = [];
+  for (const folder of folders) {
+    const entry = await indexedFolder(folder);
+    for (const file of entry.files) {
+      if (file.kind !== 'text') continue;
+      const key = file.abs.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      files.push(file.abs);
+    }
+  }
+  files.sort((a, b) => a.localeCompare(b));
+  return files;
+}
+
+/** 命中行过长时以命中位置为中心截一段，`start` 仍是命中词在该段内的偏移。 */
+function searchSnippet(line, index) {
+  if (line.length <= SEARCH_LINE_CHARS) return { text: line, start: index };
+  let from = Math.max(0, index - SEARCH_LINE_LEAD);
+  if (from + SEARCH_LINE_CHARS > line.length) from = Math.max(0, line.length - SEARCH_LINE_CHARS);
+  let text = line.slice(from, from + SEARCH_LINE_CHARS);
+  let start = index - from;
+  if (from > 0) {
+    text = `…${text}`;
+    start += 1;
+  }
+  if (from + SEARCH_LINE_CHARS < line.length) text = `${text}…`;
+  return { text, start };
+}
+
+/**
+ * 在一个文本文件里查找 `needle`。
+ * 只统计前 SEARCH_PER_FILE_HITS 处命中；二进制、非 UTF-8、超大文件直接跳过。
+ */
+async function searchInFile(abs, needle, caseSensitive) {
+  let info;
+  try {
+    info = await stat(abs);
+  } catch {
+    return [];
+  }
+  if (!info.isFile() || info.size > MAX_TEXT_BYTES) return [];
+
+  let bytes;
+  try {
+    bytes = await readFile(abs);
+  } catch {
+    return [];
+  }
+  if (bytes.includes(0)) return [];
+
+  let content;
+  try {
+    content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return [];
+  }
+
+  const haystackNeedle = caseSensitive ? needle : needle.toLowerCase();
+  const hits = [];
+  const lines = content.split('\n');
+  for (let index = 0; index < lines.length && hits.length < SEARCH_PER_FILE_HITS; index += 1) {
+    const line = lines[index].replace(/\r$/, '');
+    if (!line) continue;
+    const target = caseSensitive ? line : line.toLowerCase();
+    let from = 0;
+    while (hits.length < SEARCH_PER_FILE_HITS) {
+      const at = target.indexOf(haystackNeedle, from);
+      if (at === -1) break;
+      const snippet = searchSnippet(line, at);
+      hits.push({
+        abs,
+        line: index + 1,
+        column: at + 1,
+        length: needle.length,
+        text: snippet.text,
+        start: snippet.start,
+      });
+      from = at + Math.max(1, needle.length);
+    }
+  }
+  return hits;
 }
 
 /* ------------------------------------------------------ remote images (SSRF) */
@@ -783,6 +884,94 @@ server.registerTool('index_files', {
         text: next ? `已索引 ${total} 个文件，继续取下一页。` : `已索引 ${total} 个文件。`,
       }],
       structuredContent: { folders: page, next, done: !next },
+    };
+  } catch (error) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: error?.message || String(error) }],
+    };
+  }
+});
+
+/**
+ * 双击 Shift 的代码内容搜索：只搜指定项目，纯文本子串匹配（智能大小写）。
+ * 游标是 `<已扫描文件序号>:<已返回命中数>`，客户端按 next 继续取下一页。
+ */
+server.registerTool('search_code', {
+  title: '搜索代码内容',
+  description: '在当前项目的可编辑文本文件中按纯文本查找代码片段，分页返回文件、行号、列号与命中行内容；按返回的 next 继续取下一页。',
+  inputSchema: {
+    projectId: z.string().min(1).max(200),
+    query: z.string().trim().min(2).max(200),
+    cursor: z.string().max(64).optional(),
+  },
+  _meta: appOnly,
+}, async ({ projectId, query, cursor } = {}) => {
+  try {
+    const needle = String(query ?? '').trim();
+    if (needle.length < 2) throw new Error('请至少输入 2 个字符。');
+
+    const projects = await loadProjects();
+    const project = projects.find((item) => item.id === projectId);
+    if (!project) throw new Error('未找到当前项目，请重新加载后再试。');
+
+    const files = await searchableFiles(project);
+    let fileIndex = 0;
+    let hitsBefore = 0;
+    if (cursor) {
+      const match = /^(\d{1,9}):(\d{1,9})$/.exec(String(cursor).trim());
+      if (!match) throw new Error('无效的搜索位置。');
+      fileIndex = Number(match[1]);
+      hitsBefore = Number(match[2]);
+      if (fileIndex > files.length) throw new Error('无效的搜索位置。');
+    }
+    if (hitsBefore >= SEARCH_MAX_HITS) throw new Error('结果已达上限，请细化关键词。');
+
+    // 智能大小写：关键词里出现大写就区分大小写，全小写则忽略大小写。
+    const caseSensitive = /[A-Z]/.test(needle);
+    const pageLimit = Math.min(SEARCH_PAGE_HITS, SEARCH_MAX_HITS - hitsBefore);
+    const results = [];
+    let scanned = 0;
+    let limited = false;
+
+    // 以文件为分页边界：一个文件的全部命中一起返回，游标才不会丢行。
+    while (fileIndex < files.length && results.length < pageLimit) {
+      if (scanned >= SEARCH_PAGE_FILES) break;
+      if (hitsBefore + results.length >= SEARCH_MAX_HITS) {
+        limited = true;
+        break;
+      }
+      const hits = await searchInFile(files[fileIndex], needle, caseSensitive);
+      fileIndex += 1;
+      scanned += 1;
+      for (const hit of hits) {
+        if (hitsBefore + results.length >= SEARCH_MAX_HITS) {
+          limited = true;
+          break;
+        }
+        results.push(hit);
+      }
+    }
+
+    const done = fileIndex >= files.length;
+    const total = hitsBefore + results.length;
+    const next = done || limited ? null : `${fileIndex}:${total}`;
+    return {
+      content: [{
+        type: 'text',
+        text: next
+          ? `找到 ${total} 处匹配，继续取下一页。`
+          : `找到 ${total} 处匹配${limited ? '（结果过多，请细化关键词）' : ''}。`,
+      }],
+      structuredContent: {
+        results,
+        next,
+        done,
+        total,
+        limited,
+        scanned,
+        files: files.length,
+      },
     };
   } catch (error) {
     return {

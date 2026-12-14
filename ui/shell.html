@@ -1660,44 +1660,88 @@
   }
 
   /* --------------------------------------------------- quick open (Ctrl+P) */
+  /* 双击 Shift / Ctrl+P 都是浮层搜索，不压蒙层，编辑器保持原样。 */
   .quick-open-overlay {
     z-index: 300;
     place-items: start center;
-    padding-top: 12vh;
+    padding-top: 8vh;
+    background: transparent;
   }
   .quick-open {
     display: flex;
     flex-direction: column;
-    width: min(680px, 100%);
+    width: min(880px, 100%);
+    max-height: calc(100vh - 14vh);
     overflow: hidden;
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
     background: var(--bg);
     box-shadow: var(--shadow-dialog);
   }
-  .quick-open-input {
+  .quick-open-tabs {
     flex: none;
-    height: 38px;
+    display: flex;
+    gap: var(--space-3xs);
+    padding: var(--space-xs) var(--space-sm) var(--space-3xs);
+  }
+  .quick-open-tab {
+    height: 28px;
     padding: 0 var(--space-sm);
-    border: none;
-    border-bottom: 1px solid var(--line-soft);
-    background: var(--bg);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-mute);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+  }
+  .quick-open-tab:hover:not(.active) { background: var(--bg-hover); color: var(--fg-soft); }
+  .quick-open-tab.active {
+    background: var(--bg-sunken);
+    border-color: var(--line-soft);
     color: var(--fg);
-    font-size: var(--fs-lg);
+  }
+  .quick-open-field {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: 0 var(--space-sm);
+    border-bottom: 1px solid var(--line-soft);
+    transition: border-color var(--dur-micro) linear;
+  }
+  .quick-open-field:focus-within { border-bottom-color: var(--ring); }
+  .quick-open-mark {
+    width: 16px;
+    height: 16px;
+    color: var(--fg-mute);
+  }
+  .quick-open-field:focus-within .quick-open-mark { color: var(--ring); }
+  /* 全局 input[type="text"] 带边框与固定高度，这里用双类名覆盖。 */
+  .quick-open .quick-open-input {
+    flex: 1;
+    min-width: 0;
+    height: 46px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: calc(var(--fs-lg) + 2px);
     outline: none;
   }
   .quick-open-input::placeholder { color: var(--fg-mute); }
+  .quick-open .quick-open-input:focus-visible { outline: none; border: none; }
   .quick-open-list {
-    min-height: 44px;
-    max-height: min(46vh, 400px);
+    flex: 0 1 auto;
+    min-height: 56px;
+    max-height: min(62vh, 560px);
     overflow-y: auto;
-    padding: var(--space-2xs);
+    padding: var(--space-2xs) var(--space-2xs) var(--space-xs);
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--fg) 26%, transparent) transparent;
   }
-  .quick-open-list::-webkit-scrollbar { width: 8px; }
+  .quick-open-list::-webkit-scrollbar { width: 10px; }
   .quick-open-list::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
+    border: 3px solid transparent;
     border-radius: 8px;
     background: color-mix(in srgb, var(--fg) 26%, transparent);
     background-clip: padding-box;
@@ -1705,8 +1749,8 @@
   .quick-open-row {
     display: flex;
     align-items: center;
-    gap: var(--space-2xs);
-    height: 30px;
+    gap: var(--space-xs);
+    height: 34px;
     padding: 0 var(--space-xs);
     border-radius: var(--radius-sm);
     cursor: pointer;
@@ -1717,44 +1761,118 @@
   .quick-open-kind .fi { width: 16px; height: 16px; }
   .quick-open-name {
     flex: none;
-    max-width: 46%;
+    max-width: 50%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--fg);
-    font-size: var(--fs-md);
+    font-size: var(--fs-lg);
   }
-  .quick-open-path {
-    flex: 1;
+  .quick-open-fold {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: color-mix(in srgb, var(--ring) 9%, transparent);
+    color: color-mix(in srgb, var(--ring) 88%, var(--fg));
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--fs-xs);
-    color: var(--fg-mute);
   }
+  .quick-open-row.active .quick-open-fold { background: var(--bg); }
   .quick-open-project {
     flex: none;
+    margin-left: auto;
     padding-left: var(--space-xs);
     font-size: var(--fs-xs);
     color: var(--fg-mute);
   }
+  .quick-open-code-row {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: var(--space-3xs);
+    height: auto;
+    min-height: 52px;
+    padding: var(--space-2xs) var(--space-xs);
+  }
+  .quick-open-code-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-width: 0;
+  }
+  .quick-open-code-head .quick-open-name { max-width: 44%; }
+  .quick-open-code-ln {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--space-xs);
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+  }
+  .quick-open-code-line {
+    overflow: hidden;
+    color: var(--fg-soft);
+    font-family: var(--mono);
+    font-size: var(--fs-md);
+    line-height: 1.5;
+    white-space: pre;
+    text-overflow: ellipsis;
+  }
+  .quick-open-more {
+    display: block;
+    width: 100%;
+    height: 34px;
+    margin-top: var(--space-2xs);
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-soft);
+    font-size: var(--fs-sm);
+  }
+  .quick-open-more:hover:not(:disabled) { background: var(--bg-hover); }
+  .quick-open-note {
+    padding: var(--space-xs);
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    text-align: center;
+  }
   .quick-open-foot {
     flex: none;
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-sm);
-    padding: var(--space-2xs) var(--space-sm);
+    padding: var(--space-xs) var(--space-sm);
     border-top: 1px solid var(--line-soft);
     background: var(--bg-sunken);
     font-size: var(--fs-xs);
     color: var(--fg-mute);
   }
   .quick-open-empty {
-    padding: var(--space-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs);
+    padding: var(--space-xl) var(--space-md);
     text-align: center;
     color: var(--fg-mute);
     font-size: var(--fs-sm);
+  }
+  .quick-open-spinner {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border: 2px solid color-mix(in srgb, var(--fg) 16%, transparent);
+    border-top-color: var(--ring);
+    border-radius: 50%;
+    animation: quick-open-spin 700ms linear infinite;
+  }
+  @keyframes quick-open-spin {
+    to { transform: rotate(360deg); }
   }
   .qo-hit { color: var(--ring); font-weight: var(--fw-semibold); }
 
@@ -2513,11 +2631,19 @@
 
 <div id="quickOpen" class="overlay quick-open-overlay hidden" role="dialog" aria-modal="true" aria-label="快速打开文件">
   <div class="quick-open">
-    <input id="quickOpenInput" class="quick-open-input" type="text" autocomplete="off" spellcheck="false"
-      placeholder="输入文件名快速打开…" aria-label="搜索文件" aria-controls="quickOpenList" aria-autocomplete="list" />
+    <div id="quickOpenTabs" class="quick-open-tabs hidden" role="tablist" aria-label="搜索范围">
+      <button type="button" class="quick-open-tab active" role="tab" data-mode="all" aria-selected="true">全部</button>
+      <button type="button" class="quick-open-tab" role="tab" data-mode="files" aria-selected="false">文件</button>
+      <button type="button" class="quick-open-tab" role="tab" data-mode="code" aria-selected="false">代码</button>
+    </div>
+    <div class="quick-open-field">
+      <span class="ic-slot quick-open-mark" data-icon="search"></span>
+      <input id="quickOpenInput" class="quick-open-input" type="text" autocomplete="off" spellcheck="false"
+        placeholder="输入文件名快速打开…" aria-label="搜索文件" aria-controls="quickOpenList" aria-autocomplete="list" />
+    </div>
     <div id="quickOpenList" class="quick-open-list" role="listbox" aria-label="文件列表"></div>
     <div class="quick-open-foot">
-      <span>↑↓ 选择 · Enter 打开 · Esc 关闭</span>
+      <span id="quickOpenHint">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
       <span id="quickOpenCount"></span>
     </div>
   </div>

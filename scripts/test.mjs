@@ -60,9 +60,23 @@ await writeFile(path.join(projectA, 'bom.txt'), Buffer.from([0xef, 0xbb, 0xbf, 0
 await writeFile(path.join(projectA, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
 await writeFile(path.join(projectA, 'nul.txt'), Buffer.from('nul\u0000byte', 'utf8'));
 await mkdir(path.join(projectA, 'node_modules', 'x'), { recursive: true });
-await writeFile(path.join(projectA, 'node_modules', 'x', 'y.js'), '// vendored\n', 'utf8');
+await writeFile(path.join(projectA, 'node_modules', 'x', 'y.js'), '// vendored searchable\n', 'utf8');
 await mkdir(path.join(projectA, 'dist'), { recursive: true });
-await writeFile(path.join(projectA, 'dist', 'app.js'), '// built\n', 'utf8');
+await writeFile(path.join(projectA, 'dist', 'app.js'), '// built searchable\n', 'utf8');
+
+// Code-search fixtures: mixed case, one file with more hits than the per-file
+// cap, and enough files to force a second page.
+await writeFile(path.join(projectA, 'src', 'search.txt'), 'alpha beta\nGamma alpha\nALPHA\n', 'utf8');
+await writeFile(path.join(projectA, 'src', 'cap.txt'), `${Array.from({ length: 30 }, () => 'capmark').join('\n')}\n`, 'utf8');
+await mkdir(path.join(projectA, 'src', 'bulk'), { recursive: true });
+for (let i = 1; i <= 11; i += 1) {
+  const name = `bulk-${String(i).padStart(2, '0')}.txt`;
+  await writeFile(
+    path.join(projectA, 'src', 'bulk', name),
+    `${Array.from({ length: 20 }, () => 'needle in bulk').join('\n')}\n`,
+    'utf8',
+  );
+}
 
 // Project B: two folders, the second is shared with project A's folder
 const projectB = path.join(fakeHome, 'project-b');
@@ -117,7 +131,7 @@ try {
   console.log('\nMCP interface');
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name);
-  for (const expected of ['open_editor', 'load_all', 'list_dir', 'index_files', 'read_file', 'read_image', 'read_remote_image', 'save_file', 'create_file',
+  for (const expected of ['open_editor', 'load_all', 'list_dir', 'index_files', 'search_code', 'read_file', 'read_image', 'read_remote_image', 'save_file', 'create_file',
     'create_dir', 'rename_path', 'move_path', 'delete_path', 'reveal_path',
     'terminal_list', 'terminal_folders', 'terminal_create', 'terminal_read', 'terminal_write', 'terminal_resize', 'terminal_close', 'terminal_font',
     'git_status', 'git_stage', 'git_unstage', 'git_commit', 'git_pull', 'git_push', 'git_revert',
@@ -240,6 +254,54 @@ try {
   check('index_files includes images', indexed.includes(pngPath));
   check('index_files marks image kind', indexedFiles.find((f) => f.abs === pngPath)?.kind === 'image');
   check('index_files includes svg assets', indexed.includes(svgAssetPath));
+
+  console.log('\nCode search inside the current project');
+  const searchFile = path.join(projectA, 'src', 'search.txt');
+  const search = async (args) => client.callTool({ name: 'search_code', arguments: args });
+  const alphaResult = (await search({ projectId: 'aaaa', query: 'alpha' })).structuredContent;
+  const alphaHits = alphaResult?.results ?? [];
+  check('search_code returns every hit for a lowercase query', alphaHits.length === 3, `got ${alphaHits.length}`);
+  check('search_code reports line numbers', alphaHits.map((h) => h.line).join(',') === '1,2,3');
+  check('search_code reports columns', alphaHits.map((h) => h.column).join(',') === '1,7,1');
+  check('search_code reports hit length', alphaHits.every((h) => h.length === 5));
+  check('search_code marks the hit offset', alphaHits[1]?.start === 6 && alphaHits[1]?.text === 'Gamma alpha');
+  check('search_code keeps the hit file path', alphaHits.every((h) => h.abs === searchFile));
+  check('search_code finishes in one page', alphaResult.done === true && alphaResult.next === null && alphaResult.total === 3);
+
+  const lowerGamma = (await search({ projectId: 'aaaa', query: 'gamma' })).structuredContent;
+  check('a lowercase query ignores case', lowerGamma?.results?.length === 1 && lowerGamma.results[0].line === 2);
+  const upperGamma = (await search({ projectId: 'aaaa', query: 'Gamma' })).structuredContent;
+  check('a query with an uppercase letter is case sensitive', upperGamma?.results?.length === 1);
+  const upperAlpha = (await search({ projectId: 'aaaa', query: 'ALPHA' })).structuredContent;
+  check('uppercase only matches the uppercase line', upperAlpha?.results?.length === 1 && upperAlpha.results[0].line === 3);
+
+  const shared = (await search({ projectId: 'bbbb', query: 'alpha' })).structuredContent;
+  check('project with a shared folder searches it once', shared?.results?.length === 3, `got ${shared?.results?.length}`);
+
+  const skipped = (await search({ projectId: 'aaaa', query: 'searchable' })).structuredContent;
+  check('search_code skips node_modules and build output', skipped?.results?.length === 0);
+
+  const capped = (await search({ projectId: 'aaaa', query: 'capmark' })).structuredContent;
+  check('search_code caps hits per file', capped?.results?.length === 20, `got ${capped?.results?.length}`);
+
+  const firstPage = (await search({ projectId: 'aaaa', query: 'needle' })).structuredContent;
+  check('search_code pages at 200 hits', firstPage?.results?.length === 200, `got ${firstPage?.results?.length}`);
+  check('search_code hands out a cursor', typeof firstPage.next === 'string' && firstPage.next.length > 0);
+  const secondPage = (await search({ projectId: 'aaaa', query: 'needle', cursor: firstPage.next })).structuredContent;
+  check('search_code continues from the cursor', secondPage?.results?.length === 20, `got ${secondPage?.results?.length}`);
+  check('search_code reports the total once done', secondPage.done === true && secondPage.next === null && secondPage.total === 220);
+  check('search_code page payload stays small',
+    Buffer.byteLength(JSON.stringify(firstPage)) < 256 * 1024);
+  // 参数不合规会在协议层就被拒（客户端抛错），这里两种表现都算通过。
+  let shortQueryRejected = false;
+  try {
+    shortQueryRejected = (await search({ projectId: 'aaaa', query: 'a' })).isError === true;
+  } catch {
+    shortQueryRejected = true;
+  }
+  check('search_code rejects a short query', shortQueryRejected);
+  check('search_code rejects a bad cursor', (await search({ projectId: 'aaaa', query: 'alpha', cursor: 'nope' })).isError === true);
+  check('search_code rejects an unknown project', (await search({ projectId: 'zzzz', query: 'alpha' })).isError === true);
 
   console.log('\nRead / save via absolute path');
   const readResult = (await client.callTool({ name: 'read_file', arguments: { abs: readmePath } })).structuredContent;

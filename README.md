@@ -31,6 +31,8 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 - **内嵌终端**：真实的 PTY，运行 PowerShell 7（`pwsh`），可开多个标签，主题与字体独立配置，
   与 Agent 会话无关。
 - **快速打开**：`Ctrl+P` 跳转到当前项目的任意文件（含可预览图片）。
+- **搜索代码**：双击 `Shift` 打开「文件 + 代码」搜索（只在当前项目内），输入关键词即可看到命中行与行号，
+  打开后跳到命中处并选中关键词；Esc 关闭。
 - **外观设置**：界面/代码字体、字号、密度、明暗主题（默认跟随 Antigravity）、编辑器与终端选项，
   每一项都能单独恢复默认。
 - **对 Agent 友好**：`open_editor`、`load_all`、`read_file`、`read_image`、`save_file`、`create_file`、
@@ -47,12 +49,12 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ### 方式一：安装包（推荐）
 
-1. 下载 [antigravity-sidebench-0.1.3-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.3/antigravity-sidebench-0.1.3-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
+1. 下载 [antigravity-sidebench-0.1.4-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.4/antigravity-sidebench-0.1.4-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
 2. 解压到 Antigravity 插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层）：
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.3-plugin.zip" .
+   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.4-plugin.zip" .
    cd antigravity-sidebench
    npm install --omit=dev
    ```
@@ -93,6 +95,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 | --- | --- |
 | 切换项目 | 顶栏项目选择器（数字为待提交改动数） |
 | 打开文件 | 点击文件树，或 `Ctrl+P` |
+| 搜索文件与代码 | 双击 `Shift`（需面板或编辑器有焦点），结果分「全部 / 文件 / 代码」，`Tab` 切换 |
 | 保存 | `Ctrl+S` 或顶栏 **保存** |
 | 新建文件 | 顶栏 **新建文件** |
 | 预览 | 编辑器上方右侧的「源码 / 预览」切换 |
@@ -100,6 +103,10 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 | Git | 文件树中的 **源代码管理** 区域 |
 | 终端 | **终端** 标签，点 `+` 新开会话 |
 | 设置 | 顶栏齿轮按钮 |
+
+双击 `Shift` 的搜索按纯文本子串匹配，关键词含有大写字母时区分大小写；只搜当前选中项目的已登记文件夹。
+一次查询最多返回 2000 处匹配，列表先给 200 条，底部可继续「加载更多结果」。面板以 iframe 运行，
+所以双击 `Shift` 只在面板或编辑器拥有焦点时生效。
 
 ## 设置与数据
 
@@ -118,7 +125,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 - 路径必须落在 Antigravity 已注册的项目文件夹内；`..` 穿越与项目目录之外的路径一律拒绝。
 - 文件树列出全部文件，二进制与超大文件也在内；编辑器可以打开 8 MB 以内的 UTF-8 文本，图片可预览 10 MB 以内的常见格式，其余会提示无法打开。
 - 文件树展示完整目录，包括 `node_modules`、`.git`、`dist`、`build`、虚拟环境等；只跳过符号链接，避免树中的链接指向项目文件夹之外。
-- `Ctrl+P` 的索引只收录源码：`node_modules`、`.git`、`dist`、`build`、虚拟环境等依赖与构建目录整棵跳过（文件树仍完整显示）；需要连依赖一起搜索时，启动前设 `SIDEBENCH_INDEX_ALL=1`。
+- `Ctrl+P` 与双击 `Shift` 的索引只收录源码：`node_modules`、`.git`、`dist`、`build`、虚拟环境等依赖与构建目录整棵跳过（文件树仍完整显示）；需要连依赖一起搜索时，启动前设 `SIDEBENCH_INDEX_ALL=1`。
 - README 中的外部图片由本地 MCP 服务代取（仅 http/https、单体 5 MB 以内），并拒绝本地与私有网络地址；面板本身不直接联网。
 - 终端以你的用户身份和完整 shell 权限运行，在其中的操作等同于在本机任何终端里的操作。
 

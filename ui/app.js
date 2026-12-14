@@ -114,6 +114,8 @@ const el = {
   toast: $('toast'),
   quickOpen: $('quickOpen'),
   quickOpenInput: $('quickOpenInput'),
+  quickOpenTabs: $('quickOpenTabs'),
+  quickOpenHint: $('quickOpenHint'),
   quickOpenList: $('quickOpenList'),
   quickOpenCount: $('quickOpenCount'),
   overlay: $('overlay'),
@@ -189,6 +191,23 @@ const state = {
   quickOpenBusy: false,
   /** 快速打开索引是否已就绪（刷新后重新建立） */
   quickOpenReady: false,
+  /** Ctrl+P 索引按文件夹保留的文件清单：dirKey(folder) → { folder, files } */
+  indexByFolder: new Map(),
+  /** 双击 Shift：是否为「文件 + 代码」搜索模式 */
+  searchEverywhere: false,
+  /** all | files | code */
+  searchTab: 'all',
+  /** 代码搜索结果与分页状态 */
+  codeHits: [],
+  codeNext: null,
+  codeDone: true,
+  codeBusy: false,
+  codeLimited: false,
+  codeTotal: 0,
+  codeQuery: '',
+  codeError: '',
+  codeSeq: 0,
+  codeTimer: null,
   /** projectId → { tabs: TabRecord[], activeAbs } */
   tabSessions: new Map(),
   tabPersistTimer: null,
@@ -3024,6 +3043,8 @@ async function loadAll(quiet = false) {
     state.dirLoading = new Set();
     state.quickOpenAll = [];
     state.quickOpenReady = false;
+    state.indexByFolder = new Map();
+    resetCodeSearch();
     state.imageCache.clear();
     for (const g of state.groups) {
       for (const f of g.folders) {
@@ -3386,6 +3407,9 @@ async function loadFileIntoEditor(abs) {
 /* ------------------------------------------------------- quick open (Ctrl+P) */
 
 const QUICK_OPEN_LIMIT = 60;
+/** 代码搜索的输入停顿；两次 Shift 的间隔上限。 */
+const CODE_SEARCH_DELAY_MS = 250;
+const DOUBLE_SHIFT_MS = 400;
 
 /** 文件夹 → 所属项目（与文件树的归类规则一致，共享文件夹取第一个项目）。 */
 function quickOpenOwner(folder) {
@@ -3397,11 +3421,26 @@ function quickOpenOwner(folder) {
           root: normalizeAbs(folderEntry.folder),
           projectId: group.id,
           project: group.name,
+          multiRoot: (group.folders ?? []).length > 1,
         };
       }
     }
   }
   return null;
+}
+
+/** 相对根文件夹的子目录（带结尾斜杠）；根文件夹下的文件返回空串。 */
+function folderLabel(rel) {
+  const path = String(rel).replace(/\\/g, '/');
+  const cut = path.lastIndexOf('/');
+  return cut > 0 ? `${path.slice(0, cut)}/` : '';
+}
+
+/** 结果行里的文件夹标签；项目有多个根文件夹时带上根名，例如 backend/src/api/。 */
+function displayFolder(rel, root, multiRoot) {
+  const sub = folderLabel(rel);
+  if (!multiRoot || !root) return sub;
+  return `${basename(root)}/${sub}`;
 }
 
 /** 把一条索引记录展开后追加到快速打开列表（跨项目、跨页去重）。 */
@@ -3411,11 +3450,13 @@ function appendQuickOpenEntry(file, owner, seen) {
   if (seen.has(key)) return;
   seen.add(key);
   const rel = abs.length > owner.root.length + 1 ? abs.slice(owner.root.length + 1) : basename(abs);
+  const relPath = rel.replace(/\\/g, '/');
   state.quickOpenAll.push({
     abs: file.abs,
     kind: file.kind || '',
     label: basename(abs),
-    rel: rel.replace(/\\/g, '/'),
+    rel: relPath,
+    dir: displayFolder(relPath, owner.root, owner.multiRoot),
     projectId: owner.projectId,
     project: owner.project,
   });
@@ -3427,6 +3468,7 @@ async function buildQuickOpenIndex() {
   state.quickOpenBusy = true;
   state.quickOpenReady = false;
   state.quickOpenAll = [];
+  state.indexByFolder = new Map();
   renderQuickOpen();
   const seen = new Set();
   const owners = new Map();
@@ -3438,6 +3480,10 @@ async function buildQuickOpenIndex() {
       const data = await callTool('index_files', cursor ? { cursor } : {});
       for (const entry of data.folders ?? []) {
         const key = dirKey(entry.folder);
+        // 同一文件夹可能被拆到多页，按文件夹合并成一份完整清单。
+        const bucket = state.indexByFolder.get(key) ?? { folder: entry.folder, files: [] };
+        bucket.files.push(...(entry.files ?? []));
+        state.indexByFolder.set(key, bucket);
         let owner = owners.get(key);
         if (owner === undefined) {
           owner = quickOpenOwner(entry.folder);
@@ -3458,6 +3504,7 @@ async function buildQuickOpenIndex() {
     state.quickOpenReady = true;
   } catch (error) {
     state.quickOpenAll = [];
+    state.indexByFolder = new Map();
     toast(error.message || '无法建立文件索引');
   } finally {
     state.quickOpenBusy = false;
@@ -3520,28 +3567,209 @@ function appendMatchHighlight(target, text, hits) {
   flush();
 }
 
-function quickOpenFilter(query) {
+/** 过滤文件条目（Ctrl+P 与双击 Shift 的文件标签共用）；空查询按路径列前 N 个。 */
+function filterFileEntries(entries, query, limit = QUICK_OPEN_LIMIT) {
   const q = query.trim();
   if (!q) {
-    // 空查询按路径列出全部文件，行为可预期。
-    return state.quickOpenAll
+    return entries
       .slice()
       .sort((a, b) => a.rel.localeCompare(b.rel))
-      .slice(0, QUICK_OPEN_LIMIT)
-      .map((entry) => ({ entry, score: 0, nameHit: null, pathHit: null }));
+      .slice(0, limit)
+      .map((entry) => ({ entry, score: 0, nameHit: null, pathHit: null, dirHit: null }));
   }
   const scored = [];
-  for (const entry of state.quickOpenAll) {
+  for (const entry of entries) {
     const nameHit = fuzzyMatch(entry.label, q);
     const pathHit = nameHit ? null : fuzzyMatch(entry.rel, q);
     if (!nameHit && !pathHit) continue;
     const score = (nameHit ? nameHit.score + 100 : 0) + (pathHit ? pathHit.score : 0);
-    scored.push({ entry, score, nameHit, pathHit });
+    // 路径命中时把落在文件夹部分的下标留下，结果行里的文件夹药丸才会跟着高亮。
+    const dirHit = pathHit && entry.dir
+      ? { hits: pathHit.hits.filter((index) => index < entry.dir.length) }
+      : null;
+    scored.push({ entry, score, nameHit, pathHit, dirHit });
   }
   scored.sort((a, b) => b.score - a.score
     || a.entry.rel.length - b.entry.rel.length
     || a.entry.rel.localeCompare(b.entry.rel));
-  return scored.slice(0, QUICK_OPEN_LIMIT);
+  return scored.slice(0, limit);
+}
+
+/** 当前选中项目的全部可编辑文件，按项目内相对路径排列（共享文件夹只算一份）。 */
+function currentProjectFiles() {
+  const group = findGroupById(state.selectedProjectId);
+  if (!group) return [];
+  const seen = new Set();
+  const out = [];
+  const multiRoot = (group.folders ?? []).length > 1;
+  for (const { folder } of group.folders ?? []) {
+    const bucket = state.indexByFolder.get(dirKey(folder));
+    if (!bucket) continue;
+    const root = normalizeAbs(folder);
+    for (const file of bucket.files ?? []) {
+      const abs = normalizeAbs(file.abs);
+      const key = abs.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const rel = abs.length > root.length + 1 ? abs.slice(root.length + 1) : basename(abs);
+      const relPath = rel.replace(/\\/g, '/');
+      out.push({
+        abs: file.abs,
+        kind: file.kind || '',
+        label: basename(abs),
+        rel: relPath,
+        dir: displayFolder(relPath, root, multiRoot),
+        projectId: group.id,
+        project: group.name,
+      });
+    }
+  }
+  out.sort((a, b) => a.rel.localeCompare(b.rel));
+  return out;
+}
+
+/** 命中文件在当前项目内的所在文件夹；多根项目带根名，嵌套时取最长的匹配根。 */
+function currentProjectFolder(abs) {
+  const group = findGroupById(state.selectedProjectId);
+  const target = normalizeAbs(abs);
+  const multiRoot = (group?.folders ?? []).length > 1;
+  let root = '';
+  for (const { folder } of group?.folders ?? []) {
+    const candidate = normalizeAbs(folder);
+    if (target !== candidate && !target.startsWith(`${candidate}\\`)) continue;
+    if (candidate.length > root.length) root = candidate;
+  }
+  if (!root) return '';
+  return displayFolder(target.slice(root.length + 1), root, multiRoot);
+}
+
+/** 代码搜索状态复位；递增令牌让进行中的请求结果作废。 */
+function resetCodeSearch() {
+  if (state.codeTimer) {
+    clearTimeout(state.codeTimer);
+    state.codeTimer = null;
+  }
+  state.codeSeq += 1;
+  state.codeHits = [];
+  state.codeNext = null;
+  state.codeDone = true;
+  state.codeBusy = false;
+  state.codeLimited = false;
+  state.codeTotal = 0;
+  state.codeQuery = '';
+  state.codeError = '';
+}
+
+/** 输入停顿后再搜；切到「文件」标签时不搜代码。 */
+function scheduleCodeSearch(immediate = false) {
+  if (state.codeTimer) {
+    clearTimeout(state.codeTimer);
+    state.codeTimer = null;
+  }
+  if (!state.searchEverywhere || !el.quickOpenInput) return;
+  if (state.searchTab === 'files') return;
+  const query = el.quickOpenInput.value.trim();
+  if (query === state.codeQuery && (state.codeBusy || state.codeDone)) return;
+  if (immediate) {
+    void runCodeSearch();
+    return;
+  }
+  state.codeTimer = setTimeout(() => {
+    state.codeTimer = null;
+    void runCodeSearch();
+  }, CODE_SEARCH_DELAY_MS);
+}
+
+/** 一次搜索最多自动翻几页；避开每页都很小、命中又很靠后的项目。 */
+const CODE_AUTO_PAGES = 5;
+
+/** 取一页代码命中；请求已被新输入作废时返回 null。 */
+async function fetchCodePage(cursor, seq) {
+  const data = await callTool('search_code', cursor
+    ? { projectId: state.selectedProjectId, query: state.codeQuery, cursor }
+    : { projectId: state.selectedProjectId, query: state.codeQuery });
+  if (seq !== state.codeSeq) return null;
+  const hits = Array.isArray(data.results) ? data.results : [];
+  state.codeHits = state.codeHits.concat(hits);
+  state.codeNext = data.next ?? null;
+  state.codeDone = Boolean(data.done);
+  state.codeLimited = Boolean(data.limited);
+  state.codeTotal = Number(data.total) || state.codeHits.length;
+  return hits.length;
+}
+
+async function runCodeSearch() {
+  if (!state.searchEverywhere || !el.quickOpenInput) return;
+  const query = el.quickOpenInput.value.trim();
+  resetCodeSearch();
+  state.codeQuery = query;
+  if (query.length < 2) {
+    state.codeDone = true;
+    renderQuickOpen();
+    return;
+  }
+  const seq = state.codeSeq;
+  state.codeBusy = true;
+  state.codeDone = false;
+  renderQuickOpen();
+  try {
+    let added = await fetchCodePage(null, seq);
+    if (added === null) return;
+    // 一页没有命中就继续翻：命中可能排在很远的位置，不必让用户自己点。
+    for (let pages = 1; !added && state.codeNext && pages < CODE_AUTO_PAGES; pages += 1) {
+      added = await fetchCodePage(state.codeNext, seq);
+      if (added === null) return;
+    }
+  } catch (error) {
+    if (seq !== state.codeSeq) return;
+    state.codeError = error?.message || '搜索代码失败';
+    state.codeHits = [];
+    state.codeNext = null;
+    state.codeDone = true;
+  } finally {
+    if (seq === state.codeSeq) {
+      state.codeBusy = false;
+      renderQuickOpen();
+    }
+  }
+}
+
+async function loadMoreCodeHits() {
+  if (!state.searchEverywhere || !state.codeNext || state.codeBusy || !state.codeQuery) return;
+  const seq = state.codeSeq;
+  state.codeBusy = true;
+  renderQuickOpen();
+  try {
+    for (let pages = 1; state.codeNext && pages <= CODE_AUTO_PAGES; pages += 1) {
+      const added = await fetchCodePage(state.codeNext, seq);
+      if (added === null) return;
+      // 整页没有命中时接着翻下一页，直到看到结果或翻完预算。
+      if (added) break;
+    }
+  } catch (error) {
+    if (seq !== state.codeSeq) return;
+    state.codeError = error?.message || '搜索代码失败';
+    state.codeNext = null;
+  } finally {
+    if (seq === state.codeSeq) {
+      state.codeBusy = false;
+      renderQuickOpen();
+    }
+  }
+}
+
+function appendRangeHighlight(target, text, start, length) {
+  const value = String(text ?? '');
+  const from = Math.max(0, Math.min(Number(start) || 0, value.length));
+  const to = Math.max(from, Math.min(from + (Number(length) || 0), value.length));
+  target.append(value.slice(0, from));
+  if (to > from) {
+    const mark = document.createElement('span');
+    mark.className = 'qo-hit';
+    mark.textContent = value.slice(from, to);
+    target.append(mark);
+  }
+  target.append(value.slice(to));
 }
 
 function setQuickOpenActive(index) {
@@ -3557,8 +3785,155 @@ function setQuickOpenActive(index) {
   });
 }
 
+function computeSearchRows(query) {
+  if (!state.searchEverywhere) {
+    return filterFileEntries(state.quickOpenAll, query, QUICK_OPEN_LIMIT)
+      .map((row) => ({ type: 'file', ...row }));
+  }
+  const rows = [];
+  if (state.searchTab !== 'code') {
+    const limit = state.searchTab === 'all' ? 30 : QUICK_OPEN_LIMIT;
+    rows.push(...filterFileEntries(currentProjectFiles(), query, limit)
+      .map((row) => ({ type: 'file', ...row })));
+  }
+  if (state.searchTab !== 'files') {
+    rows.push(...state.codeHits.map((hit) => ({ type: 'code', hit })));
+  }
+  return rows;
+}
+
+/** 空结果区的文案；busy 为真时前面带 loading 动画。 */
+function searchEmptyMessage() {
+  if (!state.searchEverywhere) {
+    if (state.quickOpenBusy) return { text: '正在建立文件索引', busy: true };
+    return { text: state.quickOpenAll.length ? '没有匹配的文件' : '没有可打开的文件', busy: false };
+  }
+  if (state.searchTab === 'files') {
+    if (state.quickOpenBusy) return { text: '正在建立文件索引', busy: true };
+    return { text: currentProjectFiles().length ? '没有匹配的文件' : '当前项目没有可搜索的文件', busy: false };
+  }
+  if (state.searchTab === 'code') {
+    const query = el.quickOpenInput.value.trim();
+    if (!query) return { text: '输入关键词搜索代码', busy: false };
+    if (query.length < 2) return { text: '输入至少 2 个字符搜索代码', busy: false };
+    if (state.codeBusy || state.codeTimer) return { text: '正在搜索代码', busy: true };
+    if (state.codeError) return { text: state.codeError, busy: false };
+    return { text: '没有匹配的代码', busy: false };
+  }
+  if (state.codeBusy || state.codeTimer) return { text: '正在搜索', busy: true };
+  if (state.codeError) return { text: state.codeError, busy: false };
+  if (!el.quickOpenInput.value.trim()) {
+    return state.quickOpenBusy
+      ? { text: '正在建立文件索引', busy: true }
+      : { text: '输入关键词搜索文件和代码', busy: false };
+  }
+  return { text: '没有匹配的结果', busy: false };
+}
+
+function updateSearchCount(results) {
+  if (!el.quickOpenCount) return;
+  if (!state.searchEverywhere) {
+    el.quickOpenCount.textContent = results.length
+      ? `${results.length} / ${state.quickOpenAll.length}`
+      : '';
+    return;
+  }
+  if (state.searchTab === 'code') {
+    const total = state.codeLimited ? `${state.codeTotal}+` : String(state.codeTotal);
+    el.quickOpenCount.textContent = state.codeHits.length ? `${total} 处匹配` : '';
+    return;
+  }
+  el.quickOpenCount.textContent = results.length ? `${results.length} 条结果` : '';
+}
+
+function bindSearchRow(node, index) {
+  node.addEventListener('mousemove', () => {
+    if (state.quickOpenActive !== index) setQuickOpenActive(index);
+  });
+  node.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    void acceptQuickOpen(index);
+  });
+}
+
+function appendFileRow(row, index) {
+  const { entry, nameHit, dirHit } = row;
+  const node = document.createElement('div');
+  node.className = `quick-open-row${index === state.quickOpenActive ? ' active' : ''}`;
+  node.setAttribute('role', 'option');
+  node.setAttribute('aria-selected', String(index === state.quickOpenActive));
+  node.title = entry.abs;
+
+  const kind = document.createElement('span');
+  kind.className = 'quick-open-kind';
+  kind.append(fileIconEl(entry.label));
+
+  const name = document.createElement('span');
+  name.className = 'quick-open-name';
+  appendMatchHighlight(name, entry.label, nameHit?.hits ?? []);
+
+  node.append(kind, name);
+  if (entry.dir) {
+    const fold = document.createElement('span');
+    fold.className = 'quick-open-fold';
+    appendMatchHighlight(fold, entry.dir, dirHit?.hits ?? []);
+    node.append(fold);
+  }
+  if (!state.searchEverywhere) {
+    const project = document.createElement('span');
+    project.className = 'quick-open-project';
+    project.textContent = entry.project;
+    node.append(project);
+  }
+  bindSearchRow(node, index);
+  el.quickOpenList.append(node);
+}
+
+function appendCodeRow(hit, index) {
+  const name = basename(hit.abs);
+  const node = document.createElement('div');
+  node.className = `quick-open-row quick-open-code-row${index === state.quickOpenActive ? ' active' : ''}`;
+  node.setAttribute('role', 'option');
+  node.setAttribute('aria-selected', String(index === state.quickOpenActive));
+  node.title = `${hit.abs}:${hit.line}:${hit.column}`;
+
+  const head = document.createElement('div');
+  head.className = 'quick-open-code-head';
+
+  const kind = document.createElement('span');
+  kind.className = 'quick-open-kind';
+  kind.append(fileIconEl(name));
+
+  const fileName = document.createElement('span');
+  fileName.className = 'quick-open-name';
+  fileName.textContent = name;
+
+  const line = document.createElement('span');
+  line.className = 'quick-open-code-ln';
+  line.textContent = `:${hit.line}`;
+
+  head.append(kind, fileName);
+  const dir = currentProjectFolder(hit.abs);
+  if (dir) {
+    const fold = document.createElement('span');
+    fold.className = 'quick-open-fold';
+    fold.textContent = dir;
+    head.append(fold);
+  }
+  head.append(line);
+
+  const code = document.createElement('div');
+  code.className = 'quick-open-code-line';
+  appendRangeHighlight(code, hit.text, hit.start, hit.length);
+
+  node.append(head, code);
+  bindSearchRow(node, index);
+  el.quickOpenList.append(node);
+}
+
 function renderQuickOpen() {
-  const results = quickOpenFilter(el.quickOpenInput.value);
+  if (!el.quickOpen || el.quickOpen.classList.contains('hidden')) return;
+  const results = computeSearchRows(el.quickOpenInput.value);
   state.quickOpenResults = results;
   state.quickOpenActive = Math.min(state.quickOpenActive, Math.max(results.length - 1, 0));
   el.quickOpenList.replaceChildren();
@@ -3566,69 +3941,128 @@ function renderQuickOpen() {
   if (!results.length) {
     const empty = document.createElement('div');
     empty.className = 'quick-open-empty';
-    empty.textContent = state.quickOpenBusy
-      ? '正在建立文件索引…'
-      : state.quickOpenAll.length ? '没有匹配的文件' : '没有可打开的文件';
+    const { text, busy } = searchEmptyMessage();
+    if (busy) {
+      const spinner = document.createElement('span');
+      spinner.className = 'quick-open-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      empty.setAttribute('role', 'status');
+      empty.append(spinner);
+    }
+    empty.append(text);
     el.quickOpenList.append(empty);
   } else {
-    results.forEach(({ entry, nameHit, pathHit }, index) => {
-      const row = document.createElement('div');
-      row.className = `quick-open-row${index === state.quickOpenActive ? ' active' : ''}`;
-      row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(index === state.quickOpenActive));
-      row.title = entry.abs;
-
-      const kind = document.createElement('span');
-      kind.className = 'quick-open-kind';
-      kind.append(fileIconEl(entry.label));
-
-      const name = document.createElement('span');
-      name.className = 'quick-open-name';
-      appendMatchHighlight(name, entry.label, nameHit?.hits ?? []);
-
-      const path = document.createElement('span');
-      path.className = 'quick-open-path';
-      appendMatchHighlight(path, entry.rel, pathHit?.hits ?? []);
-
-      const project = document.createElement('span');
-      project.className = 'quick-open-project';
-      project.textContent = entry.project;
-
-      row.append(kind, name, path, project);
-      row.addEventListener('mousemove', () => {
-        if (state.quickOpenActive !== index) setQuickOpenActive(index);
-      });
-      row.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        void acceptQuickOpen(index);
-      });
-      el.quickOpenList.append(row);
+    results.forEach((row, index) => {
+      if (row.type === 'code') appendCodeRow(row.hit, index);
+      else appendFileRow(row, index);
     });
   }
 
-  el.quickOpenCount.textContent = results.length
-    ? `${results.length} / ${state.quickOpenAll.length}`
-    : '';
+  if (state.searchEverywhere && state.searchTab !== 'files' && state.codeNext) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'quick-open-more';
+    if (state.codeBusy) {
+      const spinner = document.createElement('span');
+      spinner.className = 'quick-open-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      more.append(spinner, '正在加载');
+    } else {
+      more.textContent = '加载更多结果';
+    }
+    more.disabled = state.codeBusy;
+    more.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      void loadMoreCodeHits();
+    });
+    el.quickOpenList.append(more);
+  } else if (state.searchEverywhere && state.searchTab !== 'files' && state.codeLimited) {
+    const note = document.createElement('div');
+    note.className = 'quick-open-note';
+    note.textContent = '结果过多，请细化关键词。';
+    el.quickOpenList.append(note);
+  }
+
+  updateSearchCount(results);
 }
 
 function moveQuickOpen(delta) {
   setQuickOpenActive(state.quickOpenActive + delta);
 }
 
-function openQuickOpen() {
+function applySearchChrome() {
   if (!el.quickOpen) return;
-  if (!el.quickOpen.classList.contains('hidden')) {
+  el.quickOpenTabs?.classList.toggle('hidden', !state.searchEverywhere);
+  el.quickOpen.setAttribute('aria-label', state.searchEverywhere ? '搜索文件和代码' : '快速打开文件');
+  el.quickOpenInput.placeholder = state.searchEverywhere
+    ? '搜索文件和代码（当前项目）…'
+    : '输入文件名快速打开…';
+  el.quickOpenInput.setAttribute('aria-label', state.searchEverywhere ? '搜索文件和代码' : '搜索文件');
+  el.quickOpenList?.setAttribute('aria-label', state.searchEverywhere ? '搜索结果' : '文件列表');
+  if (el.quickOpenHint) {
+    el.quickOpenHint.textContent = state.searchEverywhere
+      ? 'Tab 切换 · ↑↓ 选择 · Enter 打开 · Esc 关闭'
+      : '↑↓ 选择 · Enter 打开 · Esc 关闭';
+  }
+  el.quickOpenTabs?.querySelectorAll('.quick-open-tab').forEach((tab) => {
+    const active = tab.dataset.mode === state.searchTab;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  });
+}
+
+function setSearchTab(mode) {
+  if (!state.searchEverywhere) return;
+  const next = mode === 'files' || mode === 'code' ? mode : 'all';
+  if (next === state.searchTab) return;
+  state.searchTab = next;
+  state.quickOpenActive = 0;
+  applySearchChrome();
+  // 先排上搜索再重绘，空列表才会显示「正在搜索」而不是「没有匹配」。
+  scheduleCodeSearch();
+  renderQuickOpen();
+}
+
+function openSearchPanel({ everywhere = false } = {}) {
+  if (!el.quickOpen) return;
+  const open = !el.quickOpen.classList.contains('hidden');
+  if (open && everywhere === state.searchEverywhere) {
     el.quickOpenInput.select();
+    el.quickOpenInput.focus();
     return;
   }
-  // 第一次打开时才建立索引，之后直接用缓存；刷新会清空缓存。
-  state.quickOpenResults = [];
-  state.quickOpenActive = 0;
-  el.quickOpenInput.value = '';
+  // 打开搜索前收起项目下拉与文件树菜单，免得它们留在遮罩后面。
+  setProjectSelectOpen(false);
+  closeTreeMenu();
+  if (!open) {
+    state.quickOpenResults = [];
+    state.quickOpenActive = 0;
+    state.searchEverywhere = everywhere;
+    state.searchTab = 'all';
+    resetCodeSearch();
+    el.quickOpenInput.value = '';
+  } else {
+    // 从 Ctrl+P 切到双击 Shift（或反向）时保留输入，按新范围重新检索。
+    state.searchEverywhere = everywhere;
+    state.searchTab = 'all';
+    state.quickOpenActive = 0;
+    resetCodeSearch();
+  }
   el.quickOpen.classList.remove('hidden');
-  if (state.quickOpenReady) renderQuickOpen();
-  else void buildQuickOpenIndex();
+  applySearchChrome();
+  renderQuickOpen();
+  // 第一次打开时才建立索引，之后直接用缓存；刷新会清空缓存。
+  if (!state.quickOpenReady && !state.quickOpenBusy) void buildQuickOpenIndex();
   el.quickOpenInput.focus();
+  if (state.searchEverywhere) scheduleCodeSearch(true);
+}
+
+function openQuickOpen() {
+  openSearchPanel({ everywhere: false });
+}
+
+function openSearchEverywhere() {
+  openSearchPanel({ everywhere: true });
 }
 
 function closeQuickOpen(returnFocus = true) {
@@ -3636,11 +4070,61 @@ function closeQuickOpen(returnFocus = true) {
   el.quickOpen.classList.add('hidden');
   el.quickOpenInput.value = '';
   state.quickOpenResults = [];
+  // 关闭后让进行中的代码搜索作废，避免白跑一轮再回填。
+  if (state.codeTimer) {
+    clearTimeout(state.codeTimer);
+    state.codeTimer = null;
+  }
+  state.codeSeq += 1;
+  state.codeBusy = false;
   if (returnFocus) codeEditor?.focus();
 }
 
+/** 打开命中位置：选中命中词并把该行滚到编辑器中间。 */
+function revealEditorPosition(line, column, length = 0) {
+  if (!codeEditor) return;
+  const editor = codeEditor.editor;
+  const model = editor?.getModel?.();
+  if (!model) return;
+  const lineNumber = Math.min(Math.max(1, Number(line) || 1), model.getLineCount());
+  const maxColumn = model.getLineMaxColumn(lineNumber);
+  const startColumn = Math.min(Math.max(1, Number(column) || 1), maxColumn);
+  const endColumn = Math.min(maxColumn, startColumn + Math.max(0, Number(length) || 0));
+  editor.setSelection({
+    startLineNumber: lineNumber,
+    startColumn,
+    endLineNumber: lineNumber,
+    endColumn,
+  });
+  editor.revealLineInCenter(lineNumber);
+  editor.focus();
+}
+
+async function acceptCodeHit(hit) {
+  if (!hit?.abs) return;
+  closeQuickOpen(false);
+  try {
+    if (!pathEquals(hit.abs, state.openAbs)) await requestOpenFile(hit.abs, { pinned: true });
+  } catch {
+    return;
+  }
+  if (!pathEquals(hit.abs, state.openAbs)) return;
+  // Markdown / SVG 默认可能停在预览，命中跳转必须回到源码。
+  if (canPreviewInPlace(hit.abs) && state.fileView !== 'source') {
+    state.fileView = 'source';
+    applyFileView();
+  }
+  revealEditorPosition(hit.line, hit.column, hit.length);
+}
+
 async function acceptQuickOpen(index) {
-  const pick = state.quickOpenResults[index]?.entry;
+  const row = state.quickOpenResults[index];
+  if (!row) return;
+  if (row.type === 'code') {
+    await acceptCodeHit(row.hit);
+    return;
+  }
+  const pick = row.entry;
   if (!pick) return;
   closeQuickOpen(false);
   if (pathEquals(pick.abs, state.openAbs)) {
@@ -3723,6 +4207,8 @@ async function onProjectSelectChange(nextId) {
   schedulePersistTabSessions();
 
   state.selectedProjectId = nextId;
+  // 代码搜索只看当前项目，切项目后旧命中作废。
+  resetCodeSearch();
   try {
     localStorage.setItem(STORAGE_PROJECT, nextId);
   } catch {
@@ -3748,6 +4234,11 @@ async function onProjectSelectChange(nextId) {
 
 el.quickOpenInput?.addEventListener('input', () => {
   state.quickOpenActive = 0;
+  if (state.searchEverywhere) {
+    // 关键词变了就先丢掉旧命中，避免旧结果挂在新关键词下。
+    if (el.quickOpenInput.value.trim() !== state.codeQuery) resetCodeSearch();
+    scheduleCodeSearch();
+  }
   renderQuickOpen();
 });
 
@@ -3767,10 +4258,24 @@ el.quickOpenInput?.addEventListener('keydown', (event) => {
   } else if (event.key === 'Enter') {
     event.preventDefault();
     void acceptQuickOpen(state.quickOpenActive);
+  } else if (event.key === 'Tab' && state.searchEverywhere) {
+    // Tab 在「全部 / 文件 / 代码」之间循环，焦点始终留在输入框里。
+    event.preventDefault();
+    const tabs = ['all', 'files', 'code'];
+    const index = Math.max(0, tabs.indexOf(state.searchTab));
+    const step = event.shiftKey ? -1 : 1;
+    setSearchTab(tabs[(index + step + tabs.length) % tabs.length]);
   } else if (event.key === 'Escape') {
     event.preventDefault();
     closeQuickOpen();
   }
+});
+
+el.quickOpenTabs?.addEventListener('click', (event) => {
+  const tab = event.target.closest('.quick-open-tab');
+  if (!tab?.dataset.mode) return;
+  setSearchTab(tab.dataset.mode);
+  el.quickOpenInput.focus();
 });
 
 el.quickOpen?.addEventListener('mousedown', (event) => {
@@ -3795,6 +4300,60 @@ document.addEventListener('keydown', (event) => {
     void closeFileTab(state.openAbs);
   }
 });
+
+/* 双击 Shift 打开「文件 + 代码」搜索（只在当前项目内）。 */
+
+let shiftPressAt = 0;
+let shiftArmed = false;
+
+/** 输入框/可编辑区域里的 Shift 是普通输入行为，不能当成快捷键。 */
+function shiftTypingContext(target) {
+  if (!(target instanceof Element)) return false;
+  // Monaco 的输入落在它自己的 textarea 上，仍属于编辑器焦点。
+  if (target.closest('.monaco-editor')) return false;
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+}
+
+/** 终端或其它弹窗占着键盘时，不抢快捷键。 */
+function canTriggerDoubleShift() {
+  if (state.surfaceMode === 'terminal') return false;
+  for (const dialog of document.querySelectorAll('.overlay:not(.hidden)')) {
+    if (dialog !== el.quickOpen) return false;
+  }
+  return true;
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Shift') {
+    // 中间按了别的键（含 Shift+字母），连按链路中断。
+    shiftPressAt = 0;
+    shiftArmed = false;
+    return;
+  }
+  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) {
+    shiftPressAt = 0;
+    shiftArmed = false;
+    return;
+  }
+  const now = Date.now();
+  if (shiftPressAt && now - shiftPressAt <= DOUBLE_SHIFT_MS) {
+    // 第二次按下：等它抬起再触发，避免和浏览器的按键语义抢时序。
+    shiftArmed = true;
+    shiftPressAt = 0;
+  } else {
+    shiftArmed = false;
+    shiftPressAt = now;
+  }
+}, true);
+
+document.addEventListener('keyup', (event) => {
+  if (event.key !== 'Shift') return;
+  if (!shiftArmed) return;
+  shiftArmed = false;
+  if (shiftTypingContext(event.target) || !canTriggerDoubleShift()) return;
+  event.preventDefault();
+  openSearchEverywhere();
+}, true);
 
 el.projectSelectBtn.addEventListener('click', () => {
   if (el.projectSelectBtn.disabled) return;
