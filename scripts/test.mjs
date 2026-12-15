@@ -84,6 +84,27 @@ await mkdir(path.join(projectB, 'docs'), { recursive: true });
 await writeFile(path.join(projectB, 'package.json'), '{"name":"b"}\n', 'utf8');
 await writeFile(path.join(projectB, 'docs', 'guide.md'), '# Guide\n', 'utf8');
 
+// Cross-project search / replace fixtures (distinct from words used by earlier checks).
+await mkdir(path.join(projectA, 'src', 'replace', 'nested'), { recursive: true });
+const planFile = path.join(projectA, 'src', 'replace', 'plan.txt');
+const deepFile = path.join(projectA, 'src', 'replace', 'nested', 'deep.txt');
+const crlfFile = path.join(projectA, 'src', 'replace', 'crlf.txt');
+const mutableFile = path.join(projectA, 'src', 'replace', 'mutable.txt');
+const betaReplaceFile = path.join(projectB, 'docs', 'replace-beta.md');
+const planOriginal = 'widget widget WIDGET\nsubwidget widgetish widget\nwidget final\n';
+const deepOriginal = 'widget nested\n';
+const crlfOriginalBytes = Buffer.concat([
+  Buffer.from([0xef, 0xbb, 0xbf]),
+  Buffer.from('widget one\r\nwidget two\r\n', 'utf8'),
+]);
+const betaReplaceOriginal = '# Beta Widget\nwidget in beta\n';
+const mutableOriginal = 'marker original\n';
+await writeFile(planFile, planOriginal, 'utf8');
+await writeFile(deepFile, deepOriginal, 'utf8');
+await writeFile(crlfFile, crlfOriginalBytes);
+await writeFile(mutableFile, mutableOriginal, 'utf8');
+await writeFile(betaReplaceFile, betaReplaceOriginal, 'utf8');
+
 const writeProject = (id, name, folders) => writeFile(
   path.join(registry, `${id}.json`),
   JSON.stringify({
@@ -131,13 +152,19 @@ try {
   console.log('\nMCP interface');
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name);
-  for (const expected of ['open_editor', 'load_all', 'list_dir', 'index_files', 'search_code', 'read_file', 'read_image', 'read_remote_image', 'save_file', 'create_file',
+  for (const expected of ['open_editor', 'load_all', 'list_dir', 'index_files', 'search_code', 'replace_in_files', 'revert_replace', 'read_file', 'read_image', 'read_remote_image', 'save_file', 'create_file',
     'create_dir', 'rename_path', 'move_path', 'delete_path', 'reveal_path',
     'terminal_list', 'terminal_folders', 'terminal_create', 'terminal_read', 'terminal_write', 'terminal_resize', 'terminal_close', 'terminal_font',
     'git_status', 'git_stage', 'git_unstage', 'git_commit', 'git_pull', 'git_push', 'git_revert',
     'git_diff', 'git_diff_all', 'git_log', 'git_show', 'git_branches', 'git_checkout',
     'settings_load', 'settings_save', 'client_diag']) {
     check(`tool ${expected} registered`, names.includes(expected));
+  }
+
+  for (const appOnlyTool of ['search_code', 'replace_in_files', 'revert_replace']) {
+    const tool = tools.find((t) => t.name === appOnlyTool);
+    check(`${appOnlyTool} stays app-only`,
+      JSON.stringify(tool?._meta?.ui?.visibility) === JSON.stringify(['app']));
   }
 
   // Removed tools must be gone.
@@ -290,6 +317,7 @@ try {
   const secondPage = (await search({ projectId: 'aaaa', query: 'needle', cursor: firstPage.next })).structuredContent;
   check('search_code continues from the cursor', secondPage?.results?.length === 20, `got ${secondPage?.results?.length}`);
   check('search_code reports the total once done', secondPage.done === true && secondPage.next === null && secondPage.total === 220);
+  check('search_code keeps searchId across pages', typeof firstPage.searchId === 'string' && firstPage.searchId.length > 0 && secondPage.searchId === firstPage.searchId);
   check('search_code page payload stays small',
     Buffer.byteLength(JSON.stringify(firstPage)) < 256 * 1024);
   // 参数不合规会在协议层就被拒（客户端抛错），这里两种表现都算通过。
@@ -302,6 +330,346 @@ try {
   check('search_code rejects a short query', shortQueryRejected);
   check('search_code rejects a bad cursor', (await search({ projectId: 'aaaa', query: 'alpha', cursor: 'nope' })).isError === true);
   check('search_code rejects an unknown project', (await search({ projectId: 'zzzz', query: 'alpha' })).isError === true);
+
+  {
+    const replace = async (args) => client.callTool({ name: 'replace_in_files', arguments: args });
+    const revert = async (snapshotId) => client.callTool({ name: 'revert_replace', arguments: { snapshotId } });
+
+    console.log('\nCross-project search and match options');
+    const allWidget = (await search({ scope: 'all', query: 'widget' })).structuredContent;
+    const allWidgetHits = allWidget?.results ?? [];
+    check('cross-project search finds hits in both projects',
+      allWidgetHits.some((h) => h.abs === planFile && h.projectId === 'aaaa')
+      && allWidgetHits.some((h) => h.abs === betaReplaceFile && h.projectId === 'bbbb'));
+    check('cross-project hits carry project and relative path',
+      allWidgetHits.every((h) => h.project && h.rel)
+      && allWidgetHits.find((h) => h.abs === betaReplaceFile)?.project === 'beta'
+      && allWidgetHits.find((h) => h.abs === betaReplaceFile)?.rel === 'docs/replace-beta.md');
+    check('cross-project search dedupes shared folders', allWidget?.total === 12, `got ${allWidget?.total}`);
+    check('cross-project search returns searchId', typeof allWidget?.searchId === 'string' && allWidget.searchId.length > 0);
+    check('scope all ignores an unknown projectId',
+      (await search({ scope: 'all', projectId: 'zzzz', query: 'widget' })).structuredContent?.total === 12);
+
+    const wordHits = (await search({ scope: 'all', query: 'widget', wholeWord: true })).structuredContent;
+    check('whole-word search excludes subword matches',
+      wordHits?.total === 10
+      && wordHits.results.filter((h) => h.abs === planFile).length === 5,
+      `total ${wordHits?.total} plan ${wordHits?.results?.filter((h) => h.abs === planFile).length}`);
+    const caseHits = (await search({ scope: 'all', query: 'widget', caseSensitive: true })).structuredContent;
+    check('explicit caseSensitive only matches lowercase', caseHits?.total === 10, `got ${caseHits?.total}`);
+    const insensitiveHits = (await search({ scope: 'all', query: 'WIDGET', caseSensitive: false })).structuredContent;
+    check('explicit caseSensitive=false ignores uppercase query', insensitiveHits?.total === 12, `got ${insensitiveHits?.total}`);
+    const caseWordHits = (await search({ scope: 'all', query: 'widget', wholeWord: true, caseSensitive: true })).structuredContent;
+    check('whole-word + caseSensitive combines flags', caseWordHits?.total === 8, `got ${caseWordHits?.total}`);
+
+    const regexHits = (await search({
+      scope: 'project', projectId: 'aaaa', query: 'widg[eE]t', regex: true, wholeWord: true,
+    })).structuredContent;
+    check('regex search with character class stays case-insensitive',
+      regexHits?.total === 8, `got ${regexHits?.total}`);
+    const badRegex = await search({ projectId: 'aaaa', query: '[unclosed', regex: true });
+    check('search_code rejects invalid regex',
+      badRegex.isError === true && (badRegex.content?.[0]?.text ?? '').includes('正则表达式无效'));
+
+    const globInclude = (await search({
+      scope: 'all', query: 'widget', wholeWord: true, glob: 'src/replace/**',
+    })).structuredContent;
+    check('glob include limits search to matching paths',
+      globInclude?.total === 8 && globInclude.results.every((h) => h.abs.startsWith(path.join(projectA, 'src', 'replace'))),
+      `got ${globInclude?.total}`);
+    const globExclude = (await search({
+      scope: 'all', query: 'widget', wholeWord: true, glob: '!**/nested/**',
+    })).structuredContent;
+    check('glob exclude drops matching paths',
+      globExclude?.total === 9 && !globExclude.results.some((h) => h.abs === deepFile),
+      `got ${globExclude?.total}`);
+    const globMd = (await search({
+      scope: 'all', query: 'widget', wholeWord: true, glob: '**/*.md',
+    })).structuredContent;
+    check('glob basename extension matches any depth', globMd?.total === 2, `got ${globMd?.total}`);
+    const globCombo = (await search({
+      scope: 'project', projectId: 'aaaa', query: 'widget', wholeWord: true, glob: 'src/**/*.txt, !**/nested/**',
+    })).structuredContent;
+    check('glob include + exclude combine',
+      globCombo?.total === 7 && !globCombo.results.some((h) => h.abs === deepFile),
+      `got ${globCombo?.total}`);
+
+    console.log('\nGlobal replace');
+    // Single hit replace + undo
+    {
+      const hitSearch = (await search({ projectId: 'aaaa', query: 'widget', wholeWord: true })).structuredContent;
+      const firstHit = hitSearch.results.find((h) => h.abs === planFile && h.line === 1 && h.column === 1);
+      const single = (await replace({
+        scope: 'project',
+        projectId: 'aaaa',
+        query: 'widget',
+        wholeWord: true,
+        replaceWith: 'gadget',
+        mode: 'single',
+        abs: planFile,
+        line: firstHit.line,
+        column: firstHit.column,
+        length: firstHit.length,
+        searchId: hitSearch.searchId,
+      })).structuredContent;
+      check('single replace reports one file and one hit',
+        single?.filesCount === 1 && single?.hitsCount === 1 && Boolean(single?.snapshotId),
+        JSON.stringify(single));
+      check('single replace changes only that hit',
+        (await readFile(planFile, 'utf8')) === 'gadget widget WIDGET\nsubwidget widgetish widget\nwidget final\n');
+      const undone = (await revert(single.snapshotId)).structuredContent;
+      check('single replace undo restores file', undone?.restored?.[0]?.abs === planFile);
+      check('single replace undo restores exact content', (await readFile(planFile, 'utf8')) === planOriginal);
+      check('snapshot cannot be reverted twice', (await revert(single.snapshotId)).isError === true);
+    }
+
+    // Per-file replace (all occurrences in one file) + undo
+    {
+      const fileSearch = (await search({ projectId: 'aaaa', query: 'widget', wholeWord: true })).structuredContent;
+      const fileReplace = (await replace({
+        scope: 'project',
+        projectId: 'aaaa',
+        query: 'widget',
+        wholeWord: true,
+        replaceWith: 'gadget',
+        mode: 'file',
+        abs: planFile,
+        searchId: fileSearch.searchId,
+      })).structuredContent;
+      check('file replace replaces every whole-word hit',
+        fileReplace?.filesCount === 1 && fileReplace?.hitsCount === 5,
+        JSON.stringify(fileReplace));
+      check('file replace leaves subwords untouched',
+        (await readFile(planFile, 'utf8')) === 'gadget gadget gadget\nsubwidget widgetish gadget\ngadget final\n');
+      check('file replace undo restores content',
+        (await revert(fileReplace.snapshotId)).structuredContent?.restored?.length === 1
+        && (await readFile(planFile, 'utf8')) === planOriginal);
+    }
+
+    // Dry run, all-project replace, BOM/CRLF preservation, undo
+    {
+      const allSearch = (await search({ scope: 'all', query: 'widget', wholeWord: true })).structuredContent;
+      const dry = (await replace({
+        scope: 'all',
+        query: 'widget',
+        wholeWord: true,
+        replaceWith: 'GADGET',
+        mode: 'all',
+        searchId: allSearch.searchId,
+        dryRun: true,
+      })).structuredContent;
+      check('replace dryRun counts files and hits',
+        dry?.dryRun === true && dry?.filesCount === 4 && dry?.hitsCount === 10 && dry?.skipped?.length === 0,
+        JSON.stringify({ files: dry?.filesCount, hits: dry?.hitsCount, skipped: dry?.skipped }));
+      check('replace dryRun returns expectedVersions', Object.keys(dry?.expectedVersions ?? {}).length === 4);
+      check('replace dryRun does not write', (await readFile(planFile, 'utf8')) === planOriginal);
+      const applied = (await replace({
+        scope: 'all',
+        query: 'widget',
+        wholeWord: true,
+        replaceWith: 'GADGET',
+        mode: 'all',
+        searchId: allSearch.searchId,
+        expectedVersions: dry.expectedVersions,
+        dryRun: false,
+      })).structuredContent;
+      check('all replace updates all matching files',
+        applied?.filesCount === 4 && applied?.hitsCount === 10 && applied?.changedFiles?.length === 4,
+        JSON.stringify({ files: applied?.filesCount, hits: applied?.hitsCount }));
+      check('all replace writes project A content',
+        (await readFile(planFile, 'utf8')) === 'GADGET GADGET GADGET\nsubwidget widgetish GADGET\nGADGET final\n'
+        && (await readFile(deepFile, 'utf8')) === 'GADGET nested\n');
+      check('all replace writes project B content',
+        (await readFile(betaReplaceFile, 'utf8')) === '# Beta GADGET\nGADGET in beta\n');
+      const crlfAfter = await readFile(crlfFile);
+      const crlfExpected = Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf]),
+        Buffer.from('GADGET one\r\nGADGET two\r\n', 'utf8'),
+      ]);
+      check('replace preserves UTF-8 BOM and CRLF', crlfAfter.equals(crlfExpected));
+      const allUndo = (await revert(applied.snapshotId)).structuredContent;
+      check('all replace undo restores all files', allUndo?.restored?.length === 4 && allUndo?.skipped?.length === 0);
+      check('all replace undo restores BOM bytes', (await readFile(crlfFile)).equals(crlfOriginalBytes));
+      check('all replace undo restores both projects',
+        (await readFile(planFile, 'utf8')) === planOriginal
+        && (await readFile(betaReplaceFile, 'utf8')) === betaReplaceOriginal);
+    }
+
+    // Glob + skipped paths
+    {
+      const scopedGlob = 'src/replace/plan.txt, docs/replace-beta.md';
+      const globSearch = (await search({
+        scope: 'all', query: 'widget', wholeWord: true, glob: scopedGlob,
+      })).structuredContent;
+      const globDry = (await replace({
+        scope: 'all',
+        query: 'widget',
+        wholeWord: true,
+        glob: scopedGlob,
+        replaceWith: 'ITEM',
+        mode: 'all',
+        searchId: globSearch.searchId,
+        skipPaths: [planFile],
+        dryRun: true,
+      })).structuredContent;
+      check('replace skips listed paths and reports them',
+        globDry?.filesCount === 1 && globDry?.hitsCount === 2
+        && globDry?.skipped?.some((s) => s.abs === planFile && s.reason === 'skipped'),
+        JSON.stringify({ files: globDry?.filesCount, hits: globDry?.hitsCount, skipped: globDry?.skipped }));
+      const globApplied = (await replace({
+        scope: 'all',
+        query: 'widget',
+        wholeWord: true,
+        glob: scopedGlob,
+        replaceWith: 'ITEM',
+        mode: 'all',
+        searchId: globSearch.searchId,
+        dryRun: false,
+      })).structuredContent;
+      check('glob replace only touches included files',
+        globApplied?.filesCount === 2 && globApplied?.hitsCount === 7
+        && (await readFile(deepFile, 'utf8')) === deepOriginal
+        && (await readFile(planFile, 'utf8')) === 'ITEM ITEM ITEM\nsubwidget widgetish ITEM\nITEM final\n'
+        && (await readFile(betaReplaceFile, 'utf8')) === '# Beta ITEM\nITEM in beta\n');
+      check('glob replace undo restores files',
+        (await revert(globApplied.snapshotId)).structuredContent?.restored?.length === 2
+        && (await readFile(planFile, 'utf8')) === planOriginal
+        && (await readFile(betaReplaceFile, 'utf8')) === betaReplaceOriginal);
+    }
+
+    // Regex capture group replacement
+    {
+      const regexQuery = '(wid)(get) (one|two)';
+      const regexSearch = (await search({
+        projectId: 'aaaa', query: regexQuery, regex: true, glob: 'src/replace/crlf.txt',
+      })).structuredContent;
+      const regexApplied = (await replace({
+        scope: 'project',
+        projectId: 'aaaa',
+        query: regexQuery,
+        regex: true,
+        glob: 'src/replace/crlf.txt',
+        replaceWith: '$3:$1$2',
+        mode: 'all',
+        searchId: regexSearch.searchId,
+      })).structuredContent;
+      check('regex replace expands capture groups',
+        regexApplied?.filesCount === 1 && regexApplied?.hitsCount === 2
+        && (await readFile(crlfFile)).equals(Buffer.concat([
+          Buffer.from([0xef, 0xbb, 0xbf]),
+          Buffer.from('one:widget\r\ntwo:widget\r\n', 'utf8'),
+        ])),
+        JSON.stringify({ files: regexApplied?.filesCount, hits: regexApplied?.hitsCount }));
+      check('regex replace undo restores file',
+        (await revert(regexApplied.snapshotId)).structuredContent?.restored?.length === 1
+        && (await readFile(crlfFile)).equals(crlfOriginalBytes));
+    }
+
+    // External modification detection and reporting
+    {
+      await writeFile(mutableFile, mutableOriginal, 'utf8');
+      const markerSearch = (await search({
+        projectId: 'aaaa', query: 'marker', glob: 'src/replace/mutable.txt',
+      })).structuredContent;
+      check('marker fixture searchable', markerSearch?.total === 1 && markerSearch.results[0].project === 'alpha');
+      await writeFile(mutableFile, 'marker changed externally\n', 'utf8');
+      const dryModified = (await replace({
+        scope: 'project',
+        projectId: 'aaaa',
+        query: 'marker',
+        glob: 'src/replace/mutable.txt',
+        replaceWith: 'MARKER',
+        mode: 'all',
+        searchId: markerSearch.searchId,
+        dryRun: true,
+      })).structuredContent;
+      check('dryRun reports externally modified file as skipped',
+        dryModified?.filesCount === 0 && dryModified?.hitsCount === 0
+        && dryModified?.skipped?.some((s) => s.abs === mutableFile && s.reason === 'modified'),
+        JSON.stringify(dryModified?.skipped));
+      const freshSearch = (await search({
+        projectId: 'aaaa', query: 'marker', glob: 'src/replace/mutable.txt',
+      })).structuredContent;
+      await writeFile(mutableFile, 'marker changed twice\n', 'utf8');
+      const realModified = (await replace({
+        scope: 'project',
+        projectId: 'aaaa',
+        query: 'marker',
+        glob: 'src/replace/mutable.txt',
+        replaceWith: 'MARKER',
+        mode: 'all',
+        searchId: freshSearch.searchId,
+        dryRun: false,
+      })).structuredContent;
+      check('replace skips externally modified file instead of overwriting',
+        realModified?.filesCount === 0 && realModified?.snapshotId === null
+        && realModified?.skipped?.some((s) => s.abs === mutableFile && s.reason === 'modified')
+        && (await readFile(mutableFile, 'utf8')) === 'marker changed twice\n',
+        JSON.stringify(realModified?.skipped));
+      const mismatch = (await replace({
+        scope: 'project',
+        projectId: 'aaaa',
+        query: 'marker',
+        glob: 'src/replace/mutable.txt',
+        replaceWith: 'MARKER',
+        mode: 'all',
+        expectedVersions: { [mutableFile]: '0'.repeat(64) },
+        dryRun: false,
+      })).structuredContent;
+      check('replace rejects stale expectedVersion',
+        mismatch?.filesCount === 0
+        && mismatch?.skipped?.some((s) => s.abs === mutableFile && s.reason === 'modified')
+        && (await readFile(mutableFile, 'utf8')) === 'marker changed twice\n');
+      await writeFile(mutableFile, mutableOriginal, 'utf8');
+    }
+
+    // Undo skips files edited after replace
+    {
+      const undoSearch = (await search({ projectId: 'aaaa', query: 'widget', wholeWord: true })).structuredContent;
+      const applied = (await replace({
+        scope: 'project',
+        projectId: 'aaaa',
+        query: 'widget',
+        wholeWord: true,
+        replaceWith: 'GADGET',
+        mode: 'all',
+        searchId: undoSearch.searchId,
+      })).structuredContent;
+      check('project replace modifies three files', applied?.filesCount === 3 && applied?.hitsCount === 8,
+        JSON.stringify({ files: applied?.filesCount, hits: applied?.hitsCount }));
+      await writeFile(planFile, 'external edit after replace\n', 'utf8');
+      const partialUndo = (await revert(applied.snapshotId)).structuredContent;
+      check('undo skips externally modified file and restores the rest',
+        partialUndo?.restored?.length === 2
+        && partialUndo?.skipped?.some((s) => s.abs === planFile && s.reason === 'modified')
+        && (await readFile(planFile, 'utf8')) === 'external edit after replace\n'
+        && (await readFile(deepFile, 'utf8')) === deepOriginal
+        && (await readFile(crlfFile)).equals(crlfOriginalBytes),
+        JSON.stringify({ restored: partialUndo?.restored?.length, skipped: partialUndo?.skipped }));
+      await writeFile(planFile, planOriginal, 'utf8');
+    }
+
+    // Replace sandbox and validation
+    {
+      const outsideReplace = path.join(fakeHome, 'outside-replace.txt');
+      await writeFile(outsideReplace, 'widget outside\n', 'utf8');
+      check('replace blocks paths outside projects',
+        (await replace({ mode: 'file', abs: outsideReplace, query: 'widget', replaceWith: 'x' })).isError === true);
+      check('replace rejects unknown project',
+        (await replace({ scope: 'project', projectId: 'zzzz', query: 'widget', replaceWith: 'x' })).isError === true);
+      const badReplaceRegex = await replace({
+        scope: 'project', projectId: 'aaaa', query: '[bad', regex: true, replaceWith: 'x',
+      });
+      check('replace rejects invalid regex',
+        badReplaceRegex.isError === true && (badReplaceRegex.content?.[0]?.text ?? '').includes('正则表达式无效'));
+      const binaryReplace = (await replace({
+        mode: 'file', abs: path.join(projectA, 'binary.bin'), query: 'widget', replaceWith: 'x',
+      })).structuredContent;
+      check('replace skips binary files',
+        binaryReplace?.filesCount === 0 && binaryReplace?.skipped?.some((s) => s.reason === 'invalid'));
+      check('revert rejects unknown snapshot', (await revert('missing-snapshot')).isError === true);
+    }
+  }
 
   console.log('\nRead / save via absolute path');
   const readResult = (await client.callTool({ name: 'read_file', arguments: { abs: readmePath } })).structuredContent;

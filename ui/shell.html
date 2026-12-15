@@ -1527,6 +1527,9 @@
     left: 50%;
     bottom: 36px;
     z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
     transform: translate(-50%, 6px);
     max-width: min(90%, 380px);
     padding: var(--space-sm) var(--space-sm);
@@ -1542,6 +1545,19 @@
     transition: opacity var(--ease), transform var(--ease);
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.has-action { z-index: 400; }
+  .toast.has-action.show { pointer-events: auto; }
+  .toast-action {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid color-mix(in srgb, var(--ring) 40%, var(--line));
+    border-radius: var(--radius-xs);
+    background: var(--accent-soft);
+    color: var(--ring);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .toast-action:hover { background: var(--bg-hover); }
 
   .overlay {
     position: fixed;
@@ -1552,6 +1568,7 @@
     padding: var(--space-md);
     background: var(--color-scrim);
   }
+  .choice-overlay { z-index: 350; }
   .dialog {
     width: min(100%, 360px);
     padding: var(--space-md);
@@ -2539,6 +2556,217 @@
   }
   .qo-hit { color: var(--ring); font-weight: var(--fw-semibold); }
 
+  /* -------------------------------------------------- quick open search extras */
+  .quick-open-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-xs);
+    flex-wrap: wrap;
+    padding: var(--space-xs) var(--space-sm) 0;
+  }
+  .quick-open-head .quick-open-tabs { padding: 0; }
+  .quick-open-scope {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-sm);
+    background: var(--bg-sunken);
+    flex: none;
+  }
+  .quick-open-scope-btn {
+    height: 24px;
+    padding: 0 var(--space-sm);
+    border: 0;
+    border-radius: calc(var(--radius-sm) - 1px);
+    background: transparent;
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .quick-open-scope-btn:hover:not(.active) { color: var(--fg-soft); }
+  .quick-open-scope-btn.active {
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 10%, transparent);
+  }
+  .quick-open-options {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    flex-wrap: wrap;
+    padding: var(--space-2xs) var(--space-sm) var(--space-xs);
+  }
+  .quick-open-toggles { flex: none; display: inline-flex; gap: 2px; }
+  .quick-open-toggle {
+    height: 26px;
+    min-width: 30px;
+    padding: 0 var(--space-xs);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-mute);
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    line-height: 1;
+  }
+  .quick-open-toggle:hover:not(.active) { background: var(--bg-hover); color: var(--fg-soft); }
+  .quick-open-toggle.active {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--ring) 40%, var(--line));
+    color: var(--ring);
+  }
+  .quick-open .quick-open-glob {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 120px;
+    height: 26px;
+    padding: 0 var(--space-sm);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-sm);
+    background: var(--bg-sunken);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+  }
+  .quick-open .quick-open-glob:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    background: var(--bg);
+  }
+  .quick-open-replace {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: 0 var(--space-sm) var(--space-xs);
+  }
+  .quick-open-replace-mark {
+    width: 15px;
+    height: 15px;
+    color: var(--fg-mute);
+  }
+  .quick-open .quick-open-replace-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    height: 30px;
+    padding: 0 var(--space-sm);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-sm);
+    background: var(--bg-sunken);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: var(--fs-sm);
+  }
+  .quick-open .quick-open-replace-input:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    background: var(--bg);
+  }
+  .quick-open-replace-btn {
+    flex: none;
+    height: 30px;
+    padding: 0 var(--space-sm);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-sm);
+    background: var(--bg-sunken);
+    color: var(--fg-soft);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+  }
+  .quick-open-replace-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
+  .quick-open-replace-btn.primary {
+    border-color: color-mix(in srgb, var(--ring) 45%, var(--line));
+    background: var(--ring);
+    color: var(--accent-fg);
+  }
+  .quick-open-replace-btn.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ring) 88%, var(--fg));
+    color: var(--accent-fg);
+  }
+  .quick-open-replace-btn:disabled { opacity: .55; cursor: default; }
+  .quick-open-replace-status {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    padding: var(--space-2xs) var(--space-sm);
+    border-top: 1px solid var(--line-soft);
+    background: color-mix(in srgb, var(--ok) 8%, var(--bg-sunken));
+    color: var(--fg-soft);
+    font-size: var(--fs-xs);
+  }
+  .quick-open-replace-undo {
+    flex: none;
+    height: 24px;
+    padding: 0 var(--space-sm);
+    border: 1px solid color-mix(in srgb, var(--ring) 35%, var(--line));
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--ring);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .quick-open-replace-undo:hover:not(:disabled) { background: var(--accent-soft); }
+  .quick-open-replace-undo:disabled { opacity: .55; cursor: default; }
+  .quick-open-file-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-height: 30px;
+    padding: var(--space-2xs) var(--space-xs) 2px;
+    color: var(--fg-soft);
+  }
+  .quick-open-file-head:not(:first-child) {
+    margin-top: var(--space-2xs);
+    border-top: 1px solid var(--line-soft);
+    padding-top: var(--space-xs);
+  }
+  .quick-open-file-head .quick-open-name { font-size: var(--fs-md); font-weight: var(--fw-medium); }
+  .quick-open-file-head .quick-open-project { margin-left: 0; padding-left: 0; }
+  .quick-open-head-spacer { flex: 1 1 auto; }
+  .quick-open-file-count {
+    flex: none;
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+  }
+  .quick-open-file-replace,
+  .quick-open-hit-replace {
+    flex: none;
+    height: 22px;
+    padding: 0 var(--space-xs);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-xs);
+    background: var(--bg);
+    color: var(--fg-soft);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .quick-open-file-replace:hover:not(:disabled),
+  .quick-open-hit-replace:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ring) 40%, var(--line));
+    color: var(--ring);
+    background: var(--accent-soft);
+  }
+  .quick-open-file-replace:disabled,
+  .quick-open-hit-replace:disabled { opacity: .5; cursor: default; }
+  .quick-open-hit-replace {
+    opacity: 0;
+    transition: opacity 120ms linear;
+  }
+  .quick-open-row:hover .quick-open-hit-replace,
+  .quick-open-row.active .quick-open-hit-replace,
+  .quick-open-row:focus-within .quick-open-hit-replace {
+    opacity: 1;
+  }
+
   /* ---------------------------------------------------------- boot */
   .boot-screen {
     position: fixed;
@@ -3267,15 +3495,43 @@
 
 <div id="quickOpen" class="overlay quick-open-overlay hidden" role="dialog" aria-modal="true" aria-label="快速打开文件">
   <div class="quick-open">
-    <div id="quickOpenTabs" class="quick-open-tabs hidden" role="tablist" aria-label="搜索范围">
-      <button type="button" class="quick-open-tab active" role="tab" data-mode="all" aria-selected="true">全部</button>
-      <button type="button" class="quick-open-tab" role="tab" data-mode="files" aria-selected="false">文件</button>
-      <button type="button" class="quick-open-tab" role="tab" data-mode="code" aria-selected="false">代码</button>
+    <div id="quickOpenHead" class="quick-open-head hidden">
+      <div id="quickOpenTabs" class="quick-open-tabs" role="tablist" aria-label="搜索范围">
+        <button type="button" class="quick-open-tab active" role="tab" data-mode="all" aria-selected="true">全部</button>
+        <button type="button" class="quick-open-tab" role="tab" data-mode="files" aria-selected="false">文件</button>
+        <button type="button" class="quick-open-tab" role="tab" data-mode="code" aria-selected="false">代码</button>
+      </div>
+      <div id="quickOpenScope" class="quick-open-scope" role="tablist" aria-label="项目范围">
+        <button type="button" class="quick-open-scope-btn active" role="tab" data-scope="project" aria-selected="true">当前项目</button>
+        <button type="button" class="quick-open-scope-btn" role="tab" data-scope="all" aria-selected="false">所有项目</button>
+      </div>
     </div>
     <div class="quick-open-field">
       <span class="ic-slot quick-open-mark" data-icon="search"></span>
       <input id="quickOpenInput" class="quick-open-input" type="text" autocomplete="off" spellcheck="false"
         placeholder="输入文件名快速打开…" aria-label="搜索文件" aria-controls="quickOpenList" aria-autocomplete="list" />
+    </div>
+    <div id="quickOpenOptions" class="quick-open-options hidden" role="group" aria-label="匹配选项">
+      <div class="quick-open-toggles">
+        <button type="button" id="quickOpenCase" class="quick-open-toggle" aria-pressed="false"
+          title="区分大小写（关闭时按智能大小写：含大写字母自动区分）">Aa</button>
+        <button type="button" id="quickOpenWord" class="quick-open-toggle" aria-pressed="false"
+          title="全字匹配">全字</button>
+        <button type="button" id="quickOpenRegex" class="quick-open-toggle" aria-pressed="false"
+          title="正则表达式">.*</button>
+      </div>
+      <input id="quickOpenGlob" class="quick-open-glob" type="text" autocomplete="off" spellcheck="false"
+        placeholder="包含/排除 glob，如 src/**/*.ts, !dist/**" aria-label="包含或排除 glob" />
+    </div>
+    <div id="quickOpenReplaceRow" class="quick-open-replace hidden">
+      <span class="ic-slot quick-open-replace-mark" data-icon="pencil"></span>
+      <input id="quickOpenReplaceInput" class="quick-open-replace-input" type="text" autocomplete="off" spellcheck="false"
+        placeholder="要替换为…（正则模式支持 $1）" aria-label="替换文本" />
+      <button type="button" id="quickOpenReplaceAll" class="quick-open-replace-btn primary">全部替换</button>
+    </div>
+    <div id="quickOpenReplaceStatus" class="quick-open-replace-status hidden" role="status">
+      <span id="quickOpenReplaceMsg"></span>
+      <button type="button" id="quickOpenUndoReplace" class="quick-open-replace-undo">撤回</button>
     </div>
     <div id="quickOpenList" class="quick-open-list" role="listbox" aria-label="文件列表"></div>
     <div class="quick-open-foot">
@@ -3318,6 +3574,17 @@
       <button id="overlayCancel" type="button">取消</button>
       <button id="overlayOk" type="button" class="primary">放弃未保存并继续</button>
     </div>
+  </div>
+</div>
+
+<div id="choiceOverlay" class="overlay choice-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="choiceTitle" aria-describedby="choiceMsg">
+  <div class="dialog">
+    <div class="dialog-head">
+      <span class="ic-slot" data-icon="circle-alert"></span>
+      <span id="choiceTitle">请确认</span>
+    </div>
+    <p id="choiceMsg"></p>
+    <div id="choiceActions" class="dialog-actions"></div>
   </div>
 </div>
 
@@ -3587,7 +3854,7 @@
     </div>
   </div>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastAction" class="toast-action hidden"></button></div>
 <!-- APP_BUNDLE -->
 </body>
 </html>

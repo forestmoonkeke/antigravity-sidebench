@@ -8,7 +8,7 @@
  */
 
 import { readFile, writeFile, mkdir, readdir, stat, realpath, rename, rm } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import path from 'node:path';
@@ -87,6 +87,14 @@ const SEARCH_PAGE_FILES = 800;
 const SEARCH_PER_FILE_HITS = 20;
 const SEARCH_LINE_CHARS = 400;
 const SEARCH_LINE_LEAD = 120;
+// 搜索快照用于在替换前核对文件是否被外部改动；替换快照用于一键撤回。
+const SEARCH_SNAPSHOT_TTL_MS = 10 * 60_000;
+const SEARCH_SNAPSHOT_LIMIT = 25;
+const REPLACE_MAX_FILES = 1_000;
+const REPLACE_MAX_HITS = 100_000;
+const REPLACE_SNAPSHOT_LIMIT = 20;
+const REPLACE_SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024;
+const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
 const TEXT_EXTENSIONS = new Set([
   '.txt', '.md', '.mdx', '.markdown',
   '.json', '.jsonc', '.json5', '.yaml', '.yml', '.toml', '.ini',
@@ -404,26 +412,165 @@ function fileKind(name) {
 
 /* ------------------------------------------------------------- code search */
 
-/**
- * 当前项目里可搜索的文本文件（去重、按路径排序）。
- * 复用 Ctrl+P 的索引缓存与跳过规则：node_modules、dist 等依赖/构建目录不进搜索。
- */
-async function searchableFiles(project) {
-  const folders = [...new Set(project.folders)];
-  const seen = new Set();
-  const files = [];
-  for (const folder of folders) {
-    const entry = await indexedFolder(folder);
-    for (const file of entry.files) {
-      if (file.kind !== 'text') continue;
-      const key = file.abs.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      files.push(file.abs);
+function normalizePathKey(absPath) {
+  return String(absPath ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/** 把单个 glob 模式转为针对项目内相对路径（正斜杠）的正则。 */
+function globToRegExp(pattern) {
+  let p = String(pattern ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!p) return null;
+  if (p.startsWith('/')) p = p.slice(1);
+  if (p.endsWith('/')) p += '**';
+  let body = '';
+  for (let i = 0; i < p.length; i += 1) {
+    const ch = p[i];
+    if (ch === '*') {
+      if (p[i + 1] === '*') {
+        if (p[i + 2] === '/') {
+          body += '(?:.*/)?';
+          i += 2;
+        } else {
+          body += '.*';
+          i += 1;
+        }
+      } else {
+        body += '[^/]*';
+      }
+      continue;
+    }
+    if (ch === '?') {
+      body += '[^/]';
+      continue;
+    }
+    if (ch === '[') {
+      const end = p.indexOf(']', i + 1);
+      if (end !== -1) {
+        let cls = p.slice(i + 1, end);
+        if (cls.startsWith('!')) cls = `^${cls.slice(1)}`;
+        body += `[${cls}]`;
+        i = end;
+        continue;
+      }
+    }
+    body += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  const anchored = p.includes('/') ? `^${body}$` : `(?:^|/)${body}$`;
+  return new RegExp(anchored, process.platform === 'win32' ? 'i' : '');
+}
+
+/** 解析包含 / 排除 glob：多个模式用空格、逗号或分号分隔，! 开头表示排除。 */
+function parseGlobFilter(glob) {
+  const tokens = String(glob ?? '')
+    .split(/[\s,;]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+  const includes = [];
+  const excludes = [];
+  for (const token of tokens) {
+    if (token.startsWith('!')) {
+      const re = globToRegExp(token.slice(1));
+      if (re) excludes.push(re);
+    } else {
+      const re = globToRegExp(token);
+      if (re) includes.push(re);
     }
   }
-  files.sort((a, b) => a.localeCompare(b));
-  return files;
+  return { includes, excludes, raw: tokens.join(', ') };
+}
+
+function matchGlobFilter(rel, filter) {
+  if (!filter || (!filter.includes.length && !filter.excludes.length)) return true;
+  const pathNorm = String(rel || '').replace(/\\/g, '/');
+  if (filter.excludes.some((re) => re.test(pathNorm))) return false;
+  if (filter.includes.length && !filter.includes.some((re) => re.test(pathNorm))) return false;
+  return true;
+}
+
+function isWordCharAt(text, index) {
+  if (index < 0 || index >= text.length) return false;
+  return WORD_CHAR_RE.test(text[index]);
+}
+
+function hasWordBoundaries(line, start, length) {
+  if (start > 0 && isWordCharAt(line, start - 1)) return false;
+  const end = start + length;
+  if (end < line.length && WORD_CHAR_RE.test(line[end])) return false;
+  return true;
+}
+
+/** 正则模式下忽略转义序列与字符类里的大写字母，避免 \D 或 [A-Z] 误触发智能大小写。 */
+function smartCaseSensitive(needle, isRegex) {
+  if (!isRegex) return /[A-Z]/.test(needle);
+  const stripped = String(needle).replace(/\\./g, '').replace(/\[[^\]]*\]/g, '');
+  return /[A-Z]/.test(stripped);
+}
+
+function buildSearchSpec({ query, caseSensitive, wholeWord, regex, glob } = {}) {
+  const needle = String(query ?? '').trim();
+  if (needle.length < 2) throw new Error('请至少输入 2 个字符。');
+  const isRegex = Boolean(regex);
+  const effectiveCase = typeof caseSensitive === 'boolean'
+    ? caseSensitive
+    : smartCaseSensitive(needle, isRegex);
+  let regexObj = null;
+  if (isRegex) {
+    try {
+      regexObj = new RegExp(needle, effectiveCase ? 'g' : 'gi');
+    } catch (error) {
+      throw new Error(`正则表达式无效：${error?.message || String(error)}`);
+    }
+  }
+  return {
+    needle,
+    caseSensitive: effectiveCase,
+    wholeWord: Boolean(wholeWord),
+    regex: isRegex,
+    regexObj,
+    globFilter: parseGlobFilter(glob),
+    globRaw: String(glob ?? '').trim(),
+  };
+}
+
+/**
+ * 解析搜索范围对应的可搜索文本文件，带所属项目与相对根目录路径。
+ * 复用 Ctrl+P 的索引缓存与跳过规则：node_modules、dist 等依赖/构建目录不进搜索。
+ */
+async function searchTargets(projects, scope, projectId) {
+  const selected = scope === 'all'
+    ? projects
+    : [projects.find((item) => item.id === projectId)];
+  if (!selected.length || !selected[0]) {
+    if (scope === 'all') return [];
+    throw new Error('未找到当前项目，请重新加载后再试。');
+  }
+  const seen = new Set();
+  const entries = [];
+  for (const project of selected) {
+    const folders = [...new Set(project.folders)];
+    for (const folder of folders) {
+      const entry = await indexedFolder(folder);
+      const root = folder.replace(/[\\/]+$/, '');
+      for (const file of entry.files) {
+        if (file.kind !== 'text') continue;
+        const key = normalizePathKey(file.abs);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const rel = file.abs.length > root.length + 1
+          ? file.abs.slice(root.length + 1).replace(/\\/g, '/')
+          : path.basename(file.abs);
+        entries.push({
+          abs: file.abs,
+          projectId: project.id,
+          project: project.name,
+          root,
+          rel,
+        });
+      }
+    }
+  }
+  entries.sort((a, b) => a.abs.localeCompare(b.abs));
+  return entries;
 }
 
 /** 命中行过长时以命中位置为中心截一段，`start` 仍是命中词在该段内的偏移。 */
@@ -441,58 +588,308 @@ function searchSnippet(line, index) {
   return { text, start };
 }
 
+/** 在一行文本里找出全部匹配（可限制条数）。 */
+function findLineMatches(line, spec, limit = Infinity) {
+  const matches = [];
+  if (!line) return matches;
+  if (spec.regex) {
+    const re = new RegExp(spec.regexObj.source, spec.regexObj.flags);
+    let match;
+    while ((match = re.exec(line)) !== null) {
+      const length = match[0].length;
+      if (length === 0) {
+        re.lastIndex += 1;
+        continue;
+      }
+      if (!spec.wholeWord || hasWordBoundaries(line, match.index, length)) {
+        matches.push({ start: match.index, length, raw: match });
+        if (matches.length >= limit) break;
+      }
+    }
+    return matches;
+  }
+  const needle = spec.caseSensitive ? spec.needle : spec.needle.toLowerCase();
+  const target = spec.caseSensitive ? line : line.toLowerCase();
+  let from = 0;
+  while (matches.length < limit) {
+    const at = target.indexOf(needle, from);
+    if (at === -1) break;
+    const length = spec.needle.length;
+    if (!spec.wholeWord || hasWordBoundaries(line, at, length)) {
+      matches.push({ start: at, length });
+    }
+    from = at + Math.max(1, spec.needle.length);
+  }
+  return matches;
+}
+
 /**
- * 在一个文本文件里查找 `needle`。
- * 只统计前 SEARCH_PER_FILE_HITS 处命中；二进制、非 UTF-8、超大文件直接跳过。
+ * 在一个文本文件里查找匹配。
+ * 只统计前 maxHits 处命中；二进制、非 UTF-8、超大文件直接跳过。
  */
-async function searchInFile(abs, needle, caseSensitive) {
+async function searchInFile(abs, spec, { meta = null, maxHits = SEARCH_PER_FILE_HITS } = {}) {
   let info;
   try {
     info = await stat(abs);
   } catch {
-    return [];
+    return { hits: [], version: '' };
   }
-  if (!info.isFile() || info.size > MAX_TEXT_BYTES) return [];
+  if (!info.isFile() || info.size > MAX_TEXT_BYTES) return { hits: [], version: '' };
 
   let bytes;
   try {
     bytes = await readFile(abs);
   } catch {
-    return [];
+    return { hits: [], version: '' };
   }
-  if (bytes.includes(0)) return [];
+  if (bytes.includes(0)) return { hits: [], version: '' };
 
   let content;
   try {
     content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    return [];
+    return { hits: [], version: '' };
   }
 
-  const haystackNeedle = caseSensitive ? needle : needle.toLowerCase();
+  const version = hash(bytes);
   const hits = [];
   const lines = content.split('\n');
-  for (let index = 0; index < lines.length && hits.length < SEARCH_PER_FILE_HITS; index += 1) {
+  for (let index = 0; index < lines.length && hits.length < maxHits; index += 1) {
     const line = lines[index].replace(/\r$/, '');
     if (!line) continue;
-    const target = caseSensitive ? line : line.toLowerCase();
-    let from = 0;
-    while (hits.length < SEARCH_PER_FILE_HITS) {
-      const at = target.indexOf(haystackNeedle, from);
-      if (at === -1) break;
-      const snippet = searchSnippet(line, at);
+    const lineMatches = findLineMatches(line, spec, maxHits - hits.length);
+    for (const match of lineMatches) {
+      const snippet = searchSnippet(line, match.start);
       hits.push({
         abs,
         line: index + 1,
-        column: at + 1,
-        length: needle.length,
+        column: match.start + 1,
+        length: match.length,
         text: snippet.text,
         start: snippet.start,
+        ...(meta ? {
+          projectId: meta.projectId,
+          project: meta.project,
+          root: meta.root,
+          rel: meta.rel,
+        } : {}),
       });
-      from = at + Math.max(1, needle.length);
     }
   }
-  return hits;
+  return { hits, version };
+}
+
+const searchSnapshots = new Map();
+const latestSearchIdByKey = new Map();
+
+function searchSnapshotKey(scope, projectId, spec) {
+  return JSON.stringify({
+    scope: scope === 'all' ? 'all' : 'project',
+    projectId: scope === 'all' ? '' : String(projectId || ''),
+    query: spec.needle,
+    caseSensitive: spec.caseSensitive,
+    wholeWord: spec.wholeWord,
+    regex: spec.regex,
+    glob: spec.globRaw,
+  });
+}
+
+function pruneSearchSnapshots() {
+  const now = Date.now();
+  for (const [id, snap] of searchSnapshots) {
+    if (now - snap.at > SEARCH_SNAPSHOT_TTL_MS) {
+      searchSnapshots.delete(id);
+      if (latestSearchIdByKey.get(snap.key) === id) latestSearchIdByKey.delete(snap.key);
+    }
+  }
+  while (searchSnapshots.size > SEARCH_SNAPSHOT_LIMIT) {
+    const oldestId = searchSnapshots.keys().next().value;
+    const oldest = searchSnapshots.get(oldestId);
+    searchSnapshots.delete(oldestId);
+    if (oldest && latestSearchIdByKey.get(oldest.key) === oldestId) {
+      latestSearchIdByKey.delete(oldest.key);
+    }
+  }
+}
+
+function getOrCreateSearchSnapshot(searchId, key) {
+  pruneSearchSnapshots();
+  if (searchId) {
+    const found = searchSnapshots.get(searchId);
+    if (!found) throw new Error('搜索状态已过期，请重新搜索后再试。');
+    found.at = Date.now();
+    return found;
+  }
+  const latestId = latestSearchIdByKey.get(key);
+  if (latestId && searchSnapshots.has(latestId)) {
+    const found = searchSnapshots.get(latestId);
+    found.at = Date.now();
+    return found;
+  }
+  const id = randomUUID();
+  const snap = { id, at: Date.now(), key, files: new Map() };
+  searchSnapshots.set(id, snap);
+  latestSearchIdByKey.set(key, id);
+  return snap;
+}
+
+/* ------------------------------------------------------------- replace */
+
+function decodeTextBytes(bytes) {
+  if (bytes.includes(0)) return null;
+  let content;
+  try {
+    content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+  const hadBom = bytes.length >= 3
+    && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  return { content, hadBom };
+}
+
+function encodeTextContent(content, hadBom) {
+  return new TextEncoder().encode(`${hadBom ? '\uFEFF' : ''}${content}`);
+}
+
+/** 展开正则替换模板中的 $1、$&、$$、$<name> 等占位符。 */
+function expandReplacement(template, match, line, offset) {
+  const start = typeof match?.index === 'number' ? match.index : offset;
+  return String(template).replace(/\$(\$|&|`|'|<([^>]+)>|\d{1,2})/g, (all, token, groupName) => {
+    if (token === '$') return '$';
+    if (token === '&') return match[0] ?? '';
+    if (token === '`') return line.slice(0, start);
+    if (token === "'") return line.slice(start + (match[0]?.length ?? 0));
+    if (groupName !== undefined) {
+      const value = match.groups?.[groupName];
+      return value === undefined ? all : value;
+    }
+    const n = Number(token);
+    if (n > 0 && n < match.length) return match[n] ?? '';
+    if (token.length === 2) {
+      const first = Number(token[0]);
+      if (first > 0 && first < match.length) return (match[first] ?? '') + token[1];
+    }
+    return all;
+  });
+}
+
+function replaceLinePlain(line, spec, replaceWith, limit = REPLACE_MAX_HITS) {
+  const needle = spec.caseSensitive ? spec.needle : spec.needle.toLowerCase();
+  const target = spec.caseSensitive ? line : line.toLowerCase();
+  const len = spec.needle.length;
+  let out = '';
+  let last = 0;
+  let from = 0;
+  let count = 0;
+  while (from <= target.length) {
+    const at = target.indexOf(needle, from);
+    if (at === -1) break;
+    if (!spec.wholeWord || hasWordBoundaries(line, at, len)) {
+      out += line.slice(last, at) + replaceWith;
+      last = at + len;
+      count += 1;
+      if (count > limit) throw new Error(`替换命中数超过 ${REPLACE_MAX_HITS} 处，请缩小范围。`);
+    }
+    from = at + Math.max(1, len);
+  }
+  if (!count) return { line, count: 0 };
+  out += line.slice(last);
+  return { line: out, count };
+}
+
+function replaceLineRegex(line, spec, replaceWith, limit = REPLACE_MAX_HITS) {
+  const re = new RegExp(spec.regexObj.source, spec.regexObj.flags);
+  let out = '';
+  let last = 0;
+  let count = 0;
+  let match;
+  while ((match = re.exec(line)) !== null) {
+    const len = match[0].length;
+    if (len === 0) {
+      re.lastIndex += 1;
+      continue;
+    }
+    if (spec.wholeWord && !hasWordBoundaries(line, match.index, len)) {
+      re.lastIndex = match.index + Math.max(1, len);
+      continue;
+    }
+    out += line.slice(last, match.index) + expandReplacement(replaceWith, match, line, match.index);
+    last = match.index + len;
+    count += 1;
+    if (count > limit) throw new Error(`替换命中数超过 ${REPLACE_MAX_HITS} 处，请缩小范围。`);
+  }
+  if (!count) return { line, count: 0 };
+  out += line.slice(last);
+  return { line: out, count };
+}
+
+/** 按行替换全文，保留原始换行符（CRLF / LF）与 BOM。 */
+function replaceAllInContent(content, spec, replaceWith, limit = REPLACE_MAX_HITS) {
+  const parts = content.split('\n');
+  let hits = 0;
+  for (let i = 0; i < parts.length; i += 1) {
+    const raw = parts[i];
+    const hasCr = raw.endsWith('\r');
+    const line = hasCr ? raw.slice(0, -1) : raw;
+    if (!line) continue;
+    const replaced = spec.regex
+      ? replaceLineRegex(line, spec, replaceWith, limit - hits)
+      : replaceLinePlain(line, spec, replaceWith, limit - hits);
+    if (!replaced.count) continue;
+    parts[i] = hasCr ? `${replaced.line}\r` : replaced.line;
+    hits += replaced.count;
+  }
+  return { content: parts.join('\n'), hits };
+}
+
+function replaceSingleMatchInContent(content, spec, replaceWith, target) {
+  const { line: lineNo, column, length } = target;
+  const parts = content.split('\n');
+  const index = lineNo - 1;
+  if (index < 0 || index >= parts.length) return { content, hits: 0 };
+  const raw = parts[index];
+  const hasCr = raw.endsWith('\r');
+  const line = hasCr ? raw.slice(0, -1) : raw;
+  const expectedStart = column - 1;
+  const matches = findLineMatches(line, spec);
+  const match = matches.find((item) => item.start === expectedStart && item.length === length);
+  if (!match) return { content, hits: 0 };
+  const replacement = spec.regex
+    ? expandReplacement(replaceWith, match.raw, line, match.start)
+    : String(replaceWith);
+  const nextLine = line.slice(0, match.start) + replacement + line.slice(match.start + match.length);
+  parts[index] = hasCr ? `${nextLine}\r` : nextLine;
+  return { content: parts.join('\n'), hits: 1 };
+}
+
+const replaceSnapshots = new Map();
+let replaceSnapshotBytes = 0;
+
+function pruneReplaceSnapshots() {
+  while (
+    replaceSnapshots.size > REPLACE_SNAPSHOT_LIMIT
+    || (replaceSnapshots.size > 1 && replaceSnapshotBytes > REPLACE_SNAPSHOT_MAX_BYTES)
+  ) {
+    const oldestId = replaceSnapshots.keys().next().value;
+    if (!oldestId) break;
+    const oldest = replaceSnapshots.get(oldestId);
+    replaceSnapshots.delete(oldestId);
+    replaceSnapshotBytes -= oldest?.bytes ?? 0;
+  }
+  if (replaceSnapshotBytes < 0) replaceSnapshotBytes = 0;
+}
+
+function addReplaceSnapshot(items) {
+  const id = randomUUID();
+  const bytes = items.reduce(
+    (sum, item) => sum + Buffer.byteLength(item.beforeContent ?? '', 'utf8'),
+    0,
+  );
+  replaceSnapshots.set(id, { id, at: Date.now(), items, bytes });
+  replaceSnapshotBytes += bytes;
+  pruneReplaceSnapshots();
+  return id;
 }
 
 /* ------------------------------------------------------ remote images (SSRF) */
@@ -894,28 +1291,41 @@ server.registerTool('index_files', {
 });
 
 /**
- * 双击 Shift 的代码内容搜索：只搜指定项目，纯文本子串匹配（智能大小写）。
+ * 双击 Shift 的代码内容搜索：搜当前项目或所有项目，支持智能大小写、全字、正则与 glob。
  * 游标是 `<已扫描文件序号>:<已返回命中数>`，客户端按 next 继续取下一页。
  */
 server.registerTool('search_code', {
   title: '搜索代码内容',
-  description: '在当前项目的可编辑文本文件中按纯文本查找代码片段，分页返回文件、行号、列号与命中行内容；按返回的 next 继续取下一页。',
+  description: '在当前项目或所有项目的可编辑文本文件中搜索，支持智能大小写、全字、正则与包含/排除 glob；分页返回文件、行号、列号与命中行内容；按返回的 next 继续取下一页。',
   inputSchema: {
-    projectId: z.string().min(1).max(200),
+    projectId: z.string().min(1).max(200).optional(),
+    scope: z.enum(['project', 'all']).optional(),
     query: z.string().trim().min(2).max(200),
     cursor: z.string().max(64).optional(),
+    searchId: z.string().max(128).optional(),
+    caseSensitive: z.boolean().optional(),
+    wholeWord: z.boolean().optional(),
+    regex: z.boolean().optional(),
+    glob: z.string().max(1000).optional(),
   },
   _meta: appOnly,
-}, async ({ projectId, query, cursor } = {}) => {
+}, async ({ projectId, scope = 'project', query, cursor, searchId, caseSensitive, wholeWord, regex, glob } = {}) => {
   try {
     const needle = String(query ?? '').trim();
     if (needle.length < 2) throw new Error('请至少输入 2 个字符。');
+    const spec = buildSearchSpec({ query: needle, caseSensitive, wholeWord, regex, glob });
 
     const projects = await loadProjects();
-    const project = projects.find((item) => item.id === projectId);
-    if (!project) throw new Error('未找到当前项目，请重新加载后再试。');
+    const effectiveScope = scope === 'all' ? 'all' : 'project';
+    let targets = await searchTargets(projects, effectiveScope, projectId);
+    if (spec.globFilter.includes.length || spec.globFilter.excludes.length) {
+      targets = targets.filter((target) => matchGlobFilter(target.rel, spec.globFilter));
+    }
+    const snap = getOrCreateSearchSnapshot(
+      searchId,
+      searchSnapshotKey(effectiveScope, projectId, spec),
+    );
 
-    const files = await searchableFiles(project);
     let fileIndex = 0;
     let hitsBefore = 0;
     if (cursor) {
@@ -923,25 +1333,34 @@ server.registerTool('search_code', {
       if (!match) throw new Error('无效的搜索位置。');
       fileIndex = Number(match[1]);
       hitsBefore = Number(match[2]);
-      if (fileIndex > files.length) throw new Error('无效的搜索位置。');
+      if (fileIndex > targets.length) throw new Error('无效的搜索位置。');
     }
     if (hitsBefore >= SEARCH_MAX_HITS) throw new Error('结果已达上限，请细化关键词。');
 
-    // 智能大小写：关键词里出现大写就区分大小写，全小写则忽略大小写。
-    const caseSensitive = /[A-Z]/.test(needle);
     const pageLimit = Math.min(SEARCH_PAGE_HITS, SEARCH_MAX_HITS - hitsBefore);
     const results = [];
     let scanned = 0;
     let limited = false;
 
     // 以文件为分页边界：一个文件的全部命中一起返回，游标才不会丢行。
-    while (fileIndex < files.length && results.length < pageLimit) {
+    while (fileIndex < targets.length && results.length < pageLimit) {
       if (scanned >= SEARCH_PAGE_FILES) break;
       if (hitsBefore + results.length >= SEARCH_MAX_HITS) {
         limited = true;
         break;
       }
-      const hits = await searchInFile(files[fileIndex], needle, caseSensitive);
+      const target = targets[fileIndex];
+      const { hits, version } = await searchInFile(target.abs, spec, {
+        meta: {
+          projectId: target.projectId,
+          project: target.project,
+          root: target.root,
+          rel: target.rel,
+        },
+      });
+      if (version) {
+        snap.files.set(normalizePathKey(target.abs), { abs: target.abs, version });
+      }
       fileIndex += 1;
       scanned += 1;
       for (const hit of hits) {
@@ -953,7 +1372,7 @@ server.registerTool('search_code', {
       }
     }
 
-    const done = fileIndex >= files.length;
+    const done = fileIndex >= targets.length;
     const total = hitsBefore + results.length;
     const next = done || limited ? null : `${fileIndex}:${total}`;
     return {
@@ -970,8 +1389,287 @@ server.registerTool('search_code', {
         total,
         limited,
         scanned,
-        files: files.length,
+        files: targets.length,
+        searchId: snap.id,
+        scope: effectiveScope,
       },
+    };
+  } catch (error) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: error?.message || String(error) }],
+    };
+  }
+});
+
+/**
+ * 跨项目全局替换：支持单条 / 按文件 / 全部替换，写前校验哈希并生成可撤回快照。
+ * dryRun 只统计受影响文件与命中数，并返回确认后再次调用使用的 expectedVersions。
+ */
+server.registerTool('replace_in_files', {
+  title: '在文件中替换',
+  description: '按搜索条件在单条命中、指定文件或搜索范围内替换文本；写前校验文件哈希，跳过外部已改动文件，并生成可撤回快照。',
+  inputSchema: {
+    scope: z.enum(['project', 'all']).optional(),
+    projectId: z.string().min(1).max(200).optional(),
+    query: z.string().trim().min(2).max(200),
+    replaceWith: z.string().max(2000),
+    caseSensitive: z.boolean().optional(),
+    wholeWord: z.boolean().optional(),
+    regex: z.boolean().optional(),
+    glob: z.string().max(1000).optional(),
+    mode: z.enum(['single', 'file', 'all']).optional(),
+    abs: z.string().min(1).max(2000).optional(),
+    line: z.number().int().min(1).optional(),
+    column: z.number().int().min(1).optional(),
+    length: z.number().int().min(0).optional(),
+    searchId: z.string().max(128).optional(),
+    expectedVersions: z.record(z.string(), z.string().length(64)).optional(),
+    skipPaths: z.array(z.string().max(2000)).max(500).optional(),
+    dryRun: z.boolean().optional(),
+  },
+  _meta: appOnly,
+}, async (args = {}) => {
+  try {
+    const {
+      scope = 'project',
+      projectId,
+      query,
+      replaceWith = '',
+      caseSensitive,
+      wholeWord,
+      regex,
+      glob,
+      searchId,
+      expectedVersions,
+      skipPaths = [],
+      dryRun = false,
+    } = args;
+    const mode = args.mode || 'all';
+    const spec = buildSearchSpec({ query, caseSensitive, wholeWord, regex, glob });
+    const projects = await loadProjects();
+    const allowedRoots = projects.flatMap((p) => p.folders);
+    const effectiveScope = scope === 'all' ? 'all' : 'project';
+    const skipSet = new Set(skipPaths.map((item) => normalizePathKey(item)));
+    const expectedMap = new Map(
+      Object.entries(expectedVersions || {}).map(([key, value]) => [normalizePathKey(key), value]),
+    );
+
+    // 查找搜索快照用于外部修改校验（仅当提供了 searchId 时要求快照存在）。
+    let snapshot = null;
+    if (searchId) {
+      snapshot = getOrCreateSearchSnapshot(
+        searchId,
+        searchSnapshotKey(effectiveScope, projectId, spec),
+      );
+    } else {
+      pruneSearchSnapshots();
+      const latestId = latestSearchIdByKey.get(searchSnapshotKey(effectiveScope, projectId, spec));
+      snapshot = latestId ? searchSnapshots.get(latestId) ?? null : null;
+    }
+
+    const targets = [];
+    if (mode === 'single' || mode === 'file') {
+      if (!args.abs) throw new Error('请指定要替换的文件。');
+      if (mode === 'single' && (!args.line || !args.column || args.length == null)) {
+        throw new Error('单条替换缺少位置信息。');
+      }
+      const safe = await safeAbsPath(args.abs, allowedRoots, { mustExist: true });
+      targets.push({
+        abs: safe,
+        single: mode === 'single'
+          ? { line: args.line, column: args.column, length: args.length }
+          : null,
+        meta: null,
+      });
+    } else {
+      let allTargets = await searchTargets(projects, effectiveScope, projectId);
+      if (spec.globFilter.includes.length || spec.globFilter.excludes.length) {
+        allTargets = allTargets.filter((target) => matchGlobFilter(target.rel, spec.globFilter));
+      }
+      if (allTargets.length > REPLACE_MAX_FILES) {
+        throw new Error(`匹配范围超过 ${REPLACE_MAX_FILES} 个文件，请缩小范围或使用更精确的过滤条件。`);
+      }
+      for (const target of allTargets) targets.push({ ...target, single: null });
+    }
+
+    const skipped = [];
+    const plannedFiles = [];
+    const changedFiles = [];
+    const rollbackItems = [];
+    const planVersions = {};
+    let totalHits = 0;
+    let totalWritten = 0;
+
+    for (const target of targets) {
+      if (skipSet.has(normalizePathKey(target.abs))) {
+        skipped.push({ abs: target.abs, reason: 'skipped' });
+        continue;
+      }
+      let bytes;
+      try {
+        bytes = await readFile(target.abs);
+      } catch {
+        skipped.push({ abs: target.abs, reason: 'missing' });
+        continue;
+      }
+      if (bytes.length > MAX_TEXT_BYTES) {
+        // 全量替换时静默跳过本就不可搜索的超大文件，避免报告大量无关文件。
+        if (mode !== 'all') skipped.push({ abs: target.abs, reason: 'too-large' });
+        continue;
+      }
+      const decoded = decodeTextBytes(bytes);
+      if (!decoded) {
+        if (mode !== 'all') skipped.push({ abs: target.abs, reason: 'invalid' });
+        continue;
+      }
+      const currentVersion = hash(bytes);
+      const key = normalizePathKey(target.abs);
+      const expected = expectedMap.get(key) || snapshot?.files.get(key)?.version || '';
+      if (expected && currentVersion !== expected) {
+        skipped.push({ abs: target.abs, reason: 'modified' });
+        continue;
+      }
+      const replaced = target.single
+        ? replaceSingleMatchInContent(decoded.content, spec, replaceWith, target.single)
+        : replaceAllInContent(decoded.content, spec, replaceWith);
+      if (!replaced.hits) {
+        if (mode === 'single') skipped.push({ abs: target.abs, reason: 'not-found' });
+        continue;
+      }
+      if (totalHits + replaced.hits > REPLACE_MAX_HITS) {
+        throw new Error(`替换命中数超过 ${REPLACE_MAX_HITS} 处，请缩小范围。`);
+      }
+      const nextBytes = encodeTextContent(replaced.content, decoded.hadBom);
+      if (nextBytes.byteLength > MAX_TEXT_BYTES) {
+        skipped.push({ abs: target.abs, reason: 'too-large' });
+        continue;
+      }
+      const afterVersion = hash(nextBytes);
+      planVersions[target.abs] = currentVersion;
+      plannedFiles.push({ abs: target.abs, hits: replaced.hits });
+      totalHits += replaced.hits;
+
+      if (!dryRun) {
+        try {
+          await writeFile(target.abs, nextBytes);
+        } catch {
+          skipped.push({ abs: target.abs, reason: 'write-failed' });
+          totalHits -= replaced.hits;
+          plannedFiles.pop();
+          delete planVersions[target.abs];
+          continue;
+        }
+        changedFiles.push({ abs: target.abs, version: afterVersion, hits: replaced.hits });
+        rollbackItems.push({
+          abs: target.abs,
+          beforeContent: decoded.content,
+          hadBom: decoded.hadBom,
+          beforeVersion: currentVersion,
+          afterVersion,
+          hits: replaced.hits,
+        });
+        totalWritten += replaced.hits;
+      }
+    }
+
+    if (dryRun) {
+      return {
+        content: [{ type: 'text', text: `将在 ${plannedFiles.length} 个文件中替换 ${totalHits} 处匹配。` }],
+        structuredContent: {
+          dryRun: true,
+          filesCount: plannedFiles.length,
+          hitsCount: totalHits,
+          files: plannedFiles,
+          expectedVersions: planVersions,
+          skipped,
+        },
+      };
+    }
+
+    let snapshotId = null;
+    if (rollbackItems.length) snapshotId = addReplaceSnapshot(rollbackItems);
+    let text;
+    if (changedFiles.length) {
+      text = `已在 ${changedFiles.length} 个文件中替换 ${totalWritten} 处匹配${skipped.length ? `，跳过 ${skipped.length} 个文件` : ''}。`;
+    } else if (skipped.length) {
+      text = `没有替换任何内容，跳过 ${skipped.length} 个文件。`;
+    } else {
+      text = '没有匹配的内容。';
+    }
+    return {
+      content: [{ type: 'text', text }],
+      structuredContent: {
+        dryRun: false,
+        snapshotId,
+        filesCount: changedFiles.length,
+        hitsCount: totalWritten,
+        changedFiles,
+        skipped,
+      },
+    };
+  } catch (error) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: error?.message || String(error) }],
+    };
+  }
+});
+
+server.registerTool('revert_replace', {
+  title: '撤回替换',
+  description: '按快照撤回上一次替换；若文件在替换后又被外部修改则跳过并报告。',
+  inputSchema: {
+    snapshotId: z.string().min(1).max(128),
+  },
+  _meta: appOnly,
+}, async ({ snapshotId } = {}) => {
+  try {
+    const snap = replaceSnapshots.get(snapshotId);
+    if (!snap) throw new Error('替换快照不存在或已过期。');
+    const allowedRoots = await allowedRootsNow();
+    const restored = [];
+    const skipped = [];
+    for (const item of snap.items) {
+      let safe;
+      try {
+        safe = await safeAbsPath(item.abs, allowedRoots, { mustExist: true });
+      } catch {
+        skipped.push({ abs: item.abs, reason: 'missing' });
+        continue;
+      }
+      let bytes;
+      try {
+        bytes = await readFile(safe);
+      } catch {
+        skipped.push({ abs: safe, reason: 'missing' });
+        continue;
+      }
+      if (hash(bytes) !== item.afterVersion) {
+        skipped.push({ abs: safe, reason: 'modified' });
+        continue;
+      }
+      const beforeBytes = encodeTextContent(item.beforeContent, item.hadBom);
+      try {
+        await writeFile(safe, beforeBytes);
+      } catch {
+        skipped.push({ abs: safe, reason: 'write-failed' });
+        continue;
+      }
+      restored.push({ abs: safe, version: hash(beforeBytes), hits: item.hits });
+    }
+    replaceSnapshots.delete(snapshotId);
+    replaceSnapshotBytes -= snap.bytes ?? 0;
+    if (replaceSnapshotBytes < 0) replaceSnapshotBytes = 0;
+    let text;
+    if (restored.length) {
+      text = `已撤回 ${restored.length} 个文件的替换${skipped.length ? `，跳过 ${skipped.length} 个已改动文件` : ''}。`;
+    } else {
+      text = `未能撤回任何文件${skipped.length ? `：${skipped.length} 个文件已被外部修改或删除` : ''}。`;
+    }
+    return {
+      content: [{ type: 'text', text }],
+      structuredContent: { ok: restored.length > 0, snapshotId, restored, skipped },
     };
   } catch (error) {
     return {

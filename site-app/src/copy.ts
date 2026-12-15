@@ -61,7 +61,7 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: 'An editor that checks first',
-          body: 'Monaco brings highlighting, find and replace. Ctrl+S verifies the file’s hash before writing, so a change made outside the panel is never overwritten.',
+          body: 'Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing.',
         },
         {
           title: 'Diffs and history',
@@ -106,9 +106,10 @@ export const COPY: Record<Lang, Copy> = {
     },
     keys: {
       eyebrow: 'Keys',
-      title: 'Two shortcuts do most of the work.',
+      title: 'Three shortcuts do most of the work.',
       items: [
         { keys: ['Ctrl', 'P'], body: 'Quick open a file in the current project.' },
+        { keys: ['Shift', 'Shift'], body: 'Search and replace across files, in the current project or all projects.' },
         { keys: ['Ctrl', 'S'], body: 'Save, after the hash check.' },
       ],
     },
@@ -162,7 +163,7 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: '写入前先校验的编辑器',
-          body: 'Monaco 提供高亮、查找与替换。Ctrl+S 会先校验文件哈希再写入，面板之外的改动不会被静默覆盖。',
+          body: 'Monaco 提供高亮与查找替换；双击 Shift 可在当前项目或所有项目间搜索并替换，写入前校验哈希并支持一键撤回；Ctrl+S 同样先校验文件哈希再写入。',
         },
         {
           title: '差异与历史',
@@ -207,9 +208,10 @@ export const COPY: Record<Lang, Copy> = {
     },
     keys: {
       eyebrow: '快捷键',
-      title: '两个快捷键完成大部分操作。',
+      title: '三个快捷键完成大部分操作。',
       items: [
         { keys: ['Ctrl', 'P'], body: '在当前项目里快速打开文件。' },
+        { keys: ['Shift', 'Shift'], body: '在当前项目或所有项目中搜索并替换文件内容。' },
         { keys: ['Ctrl', 'S'], body: '校验哈希后保存。' },
       ],
     },

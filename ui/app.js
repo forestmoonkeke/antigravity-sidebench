@@ -114,8 +114,21 @@ const el = {
   loadingLabel: $('loadingLabel'),
   toast: $('toast'),
   quickOpen: $('quickOpen'),
+  quickOpenHead: $('quickOpenHead'),
   quickOpenInput: $('quickOpenInput'),
   quickOpenTabs: $('quickOpenTabs'),
+  quickOpenScope: $('quickOpenScope'),
+  quickOpenOptions: $('quickOpenOptions'),
+  quickOpenCase: $('quickOpenCase'),
+  quickOpenWord: $('quickOpenWord'),
+  quickOpenRegex: $('quickOpenRegex'),
+  quickOpenGlob: $('quickOpenGlob'),
+  quickOpenReplaceRow: $('quickOpenReplaceRow'),
+  quickOpenReplaceInput: $('quickOpenReplaceInput'),
+  quickOpenReplaceAll: $('quickOpenReplaceAll'),
+  quickOpenReplaceStatus: $('quickOpenReplaceStatus'),
+  quickOpenReplaceMsg: $('quickOpenReplaceMsg'),
+  quickOpenUndoReplace: $('quickOpenUndoReplace'),
   quickOpenHint: $('quickOpenHint'),
   quickOpenList: $('quickOpenList'),
   quickOpenCount: $('quickOpenCount'),
@@ -124,6 +137,12 @@ const el = {
   overlayMsg: $('overlayMsg'),
   overlayOk: $('overlayOk'),
   overlayCancel: $('overlayCancel'),
+  choiceOverlay: $('choiceOverlay'),
+  choiceTitle: $('choiceTitle'),
+  choiceMsg: $('choiceMsg'),
+  choiceActions: $('choiceActions'),
+  toastText: $('toastText'),
+  toastAction: $('toastAction'),
 };
 
 const app = new App({ name: 'antigravity-sidebench', version: '0.1.3' }, {});
@@ -198,6 +217,17 @@ const state = {
   searchEverywhere: false,
   /** all | files | code */
   searchTab: 'all',
+  /** project | all —— 双击 Shift 的搜索项目范围 */
+  searchScope: 'project',
+  /** 匹配选项（区分大小写关闭时走智能大小写） */
+  searchCaseSensitive: false,
+  searchWholeWord: false,
+  searchRegex: false,
+  searchGlob: '',
+  /** 替换输入与最近一次替换快照 */
+  replaceWith: '',
+  lastReplace: null,
+  replaceBusy: false,
   /** 代码搜索结果与分页状态 */
   codeHits: [],
   codeNext: null,
@@ -207,6 +237,7 @@ const state = {
   codeTotal: 0,
   codeQuery: '',
   codeError: '',
+  codeSearchId: '',
   codeSeq: 0,
   codeTimer: null,
   /** projectId → { tabs: TabRecord[], activeAbs } */
@@ -432,6 +463,51 @@ function openDialog({ title, message, okLabel, cancelLabel = '取消' }) {
   el.overlayOk.focus();
 }
 
+/** 面板内多选确认框；返回所选 action 的 value，取消或 Esc 返回 null。 */
+function showChoiceDialog({ title, message, actions = [] }) {
+  return new Promise((resolve) => {
+    if (!el.choiceOverlay) {
+      resolve(null);
+      return;
+    }
+    el.choiceTitle.textContent = title || '请确认';
+    el.choiceMsg.textContent = message || '';
+    el.choiceActions.replaceChildren();
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      el.choiceOverlay.classList.add('hidden');
+      document.removeEventListener('keydown', onKey, true);
+      el.choiceOverlay.removeEventListener('mousedown', onBackdrop);
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(null);
+      }
+    };
+    const onBackdrop = (event) => {
+      if (event.target === el.choiceOverlay) finish(null);
+    };
+    actions.forEach((action) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = action.label;
+      if (action.primary) btn.className = 'primary';
+      btn.addEventListener('click', () => finish(action.value));
+      el.choiceActions.append(btn);
+    });
+    const primary = el.choiceActions.querySelector('button.primary') || el.choiceActions.querySelector('button');
+    document.addEventListener('keydown', onKey, true);
+    el.choiceOverlay.addEventListener('mousedown', onBackdrop);
+    el.choiceOverlay.classList.remove('hidden');
+    requestAnimationFrame(() => primary?.focus());
+  });
+}
+
 function setSidebarCollapsed(collapsed) {
   state.sidebarCollapsed = collapsed;
   el.app.classList.toggle('sidebar-collapsed', collapsed);
@@ -455,11 +531,32 @@ function afterTerminalSidebarLayout() {
   requestAnimationFrame(() => termManager?.onWindowResize?.());
 }
 
-function toast(message) {
-  el.toast.textContent = message;
+function toast(message, options = {}) {
+  const { actionLabel = '', onAction = null, duration = actionLabel ? 6000 : 2800 } = options;
+  if (el.toastText) el.toastText.textContent = message;
+  else el.toast.textContent = message;
+  if (el.toastAction) {
+    if (actionLabel) {
+      el.toastAction.textContent = actionLabel;
+      el.toastAction.classList.remove('hidden');
+      el.toastAction.onclick = (event) => {
+        event.stopPropagation();
+        el.toast.classList.remove('show', 'has-action');
+        clearTimeout(state.toastTimer);
+        if (typeof onAction === 'function') onAction();
+      };
+      el.toast.classList.add('has-action');
+    } else {
+      el.toastAction.classList.add('hidden');
+      el.toastAction.onclick = null;
+      el.toast.classList.remove('has-action');
+    }
+  }
   el.toast.classList.add('show');
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2800);
+  state.toastTimer = setTimeout(() => {
+    el.toast.classList.remove('show', 'has-action');
+  }, duration);
 }
 
 /**
@@ -3658,6 +3755,7 @@ function resetCodeSearch() {
   state.codeTotal = 0;
   state.codeQuery = '';
   state.codeError = '';
+  state.codeSearchId = '';
 }
 
 /** 输入停顿后再搜；切到「文件」标签时不搜代码。 */
@@ -3683,12 +3781,29 @@ function scheduleCodeSearch(immediate = false) {
 /** 一次搜索最多自动翻几页；避开每页都很小、命中又很靠后的项目。 */
 const CODE_AUTO_PAGES = 5;
 
+/** 组装搜索 / 替换工具入参（不含游标与 searchId）。 */
+function buildSearchParams(query) {
+  const params = {
+    scope: state.searchScope,
+    query,
+    wholeWord: state.searchWholeWord,
+    regex: state.searchRegex,
+  };
+  if (state.searchScope !== 'all') params.projectId = state.selectedProjectId;
+  if (state.searchCaseSensitive) params.caseSensitive = true;
+  const glob = state.searchGlob.trim();
+  if (glob) params.glob = glob;
+  return params;
+}
+
 /** 取一页代码命中；请求已被新输入作废时返回 null。 */
 async function fetchCodePage(cursor, seq) {
-  const data = await callTool('search_code', cursor
-    ? { projectId: state.selectedProjectId, query: state.codeQuery, cursor }
-    : { projectId: state.selectedProjectId, query: state.codeQuery });
+  const params = buildSearchParams(state.codeQuery);
+  if (cursor) params.cursor = cursor;
+  if (state.codeSearchId) params.searchId = state.codeSearchId;
+  const data = await callTool('search_code', params);
   if (seq !== state.codeSeq) return null;
+  if (data.searchId) state.codeSearchId = data.searchId;
   const hits = Array.isArray(data.results) ? data.results : [];
   state.codeHits = state.codeHits.concat(hits);
   state.codeNext = data.next ?? null;
@@ -3785,6 +3900,27 @@ function setQuickOpenActive(index) {
   });
 }
 
+function codeFileSources() {
+  if (!state.searchEverywhere) return state.quickOpenAll;
+  return state.searchScope === 'all' ? state.quickOpenAll : currentProjectFiles();
+}
+
+/** 命中文件所在文件夹（优先用服务端返回的相对路径与所属项目）。 */
+function hitDirectory(hit) {
+  if (hit && hit.rel !== undefined && hit.root) {
+    const group = findGroupById(hit.projectId);
+    const multiRoot = (group?.folders ?? []).length > 1;
+    return displayFolder(String(hit.rel).replace(/\\/g, '/'), hit.root, multiRoot);
+  }
+  return currentProjectFolder(hit?.abs || '');
+}
+
+function hitProjectName(hit) {
+  if (hit?.project) return hit.project;
+  if (hit?.projectId) return findGroupById(hit.projectId)?.name || '';
+  return '';
+}
+
 function computeSearchRows(query) {
   if (!state.searchEverywhere) {
     return filterFileEntries(state.quickOpenAll, query, QUICK_OPEN_LIMIT)
@@ -3793,7 +3929,7 @@ function computeSearchRows(query) {
   const rows = [];
   if (state.searchTab !== 'code') {
     const limit = state.searchTab === 'all' ? 30 : QUICK_OPEN_LIMIT;
-    rows.push(...filterFileEntries(currentProjectFiles(), query, limit)
+    rows.push(...filterFileEntries(codeFileSources(), query, limit)
       .map((row) => ({ type: 'file', ...row })));
   }
   if (state.searchTab !== 'files') {
@@ -3808,9 +3944,15 @@ function searchEmptyMessage() {
     if (state.quickOpenBusy) return { text: '正在建立文件索引', busy: true };
     return { text: state.quickOpenAll.length ? '没有匹配的文件' : '没有可打开的文件', busy: false };
   }
+  const allScope = state.searchScope === 'all';
   if (state.searchTab === 'files') {
     if (state.quickOpenBusy) return { text: '正在建立文件索引', busy: true };
-    return { text: currentProjectFiles().length ? '没有匹配的文件' : '当前项目没有可搜索的文件', busy: false };
+    return {
+      text: codeFileSources().length
+        ? '没有匹配的文件'
+        : (allScope ? '没有可搜索的文件' : '当前项目没有可搜索的文件'),
+      busy: false,
+    };
   }
   if (state.searchTab === 'code') {
     const query = el.quickOpenInput.value.trim();
@@ -3825,7 +3967,7 @@ function searchEmptyMessage() {
   if (!el.quickOpenInput.value.trim()) {
     return state.quickOpenBusy
       ? { text: '正在建立文件索引', busy: true }
-      : { text: '输入关键词搜索文件和代码', busy: false };
+      : { text: allScope ? '输入关键词搜索所有项目的文件和代码' : '输入关键词搜索文件和代码', busy: false };
   }
   return { text: '没有匹配的结果', busy: false };
 }
@@ -3879,7 +4021,7 @@ function appendFileRow(row, index) {
     appendMatchHighlight(fold, entry.dir, dirHit?.hits ?? []);
     node.append(fold);
   }
-  if (!state.searchEverywhere) {
+  if (!state.searchEverywhere || state.searchScope === 'all') {
     const project = document.createElement('span');
     project.className = 'quick-open-project';
     project.textContent = entry.project;
@@ -3887,6 +4029,59 @@ function appendFileRow(row, index) {
   }
   bindSearchRow(node, index);
   el.quickOpenList.append(node);
+}
+
+function appendCodeFileHeader(hit, count) {
+  const name = basename(hit.abs);
+  const head = document.createElement('div');
+  head.className = 'quick-open-file-head';
+  head.title = hit.abs;
+
+  const kind = document.createElement('span');
+  kind.className = 'quick-open-kind';
+  kind.append(fileIconEl(name));
+
+  const fileName = document.createElement('span');
+  fileName.className = 'quick-open-name';
+  fileName.textContent = name;
+
+  head.append(kind, fileName);
+  const dir = hitDirectory(hit);
+  if (dir) {
+    const fold = document.createElement('span');
+    fold.className = 'quick-open-fold';
+    fold.textContent = dir;
+    head.append(fold);
+  }
+  if (state.searchScope === 'all') {
+    const proj = document.createElement('span');
+    proj.className = 'quick-open-project';
+    proj.textContent = hitProjectName(hit);
+    head.append(proj);
+  }
+  const spacer = document.createElement('span');
+  spacer.className = 'quick-open-head-spacer';
+  head.append(spacer);
+
+  const countEl = document.createElement('span');
+  countEl.className = 'quick-open-file-count';
+  countEl.textContent = `${count} 处`;
+  head.append(countEl);
+
+  const replaceBtn = document.createElement('button');
+  replaceBtn.type = 'button';
+  replaceBtn.className = 'quick-open-file-replace';
+  replaceBtn.textContent = '替换此文件';
+  replaceBtn.title = '用替换内容替换此文件中的全部匹配';
+  replaceBtn.disabled = state.replaceBusy;
+  replaceBtn.addEventListener('mousedown', (event) => event.preventDefault());
+  replaceBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void replaceFileHits(hit);
+  });
+  head.append(replaceBtn);
+  el.quickOpenList.append(head);
 }
 
 function appendCodeRow(hit, index) {
@@ -3913,14 +4108,26 @@ function appendCodeRow(hit, index) {
   line.textContent = `:${hit.line}`;
 
   head.append(kind, fileName);
-  const dir = currentProjectFolder(hit.abs);
+  const dir = hitDirectory(hit);
   if (dir) {
     const fold = document.createElement('span');
     fold.className = 'quick-open-fold';
     fold.textContent = dir;
     head.append(fold);
   }
-  head.append(line);
+  const replaceBtn = document.createElement('button');
+  replaceBtn.type = 'button';
+  replaceBtn.className = 'quick-open-hit-replace';
+  replaceBtn.textContent = '替换';
+  replaceBtn.title = '用替换内容替换这一处匹配';
+  replaceBtn.disabled = state.replaceBusy;
+  replaceBtn.addEventListener('mousedown', (event) => event.preventDefault());
+  replaceBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void replaceSingleHit(hit);
+  });
+  head.append(line, replaceBtn);
 
   const code = document.createElement('div');
   code.className = 'quick-open-code-line';
@@ -3949,9 +4156,26 @@ function renderQuickOpen() {
     empty.append(text);
     el.quickOpenList.append(empty);
   } else {
+    const fileHitCounts = new Map();
+    if (state.searchEverywhere && state.searchTab !== 'files') {
+      for (const hit of state.codeHits) {
+        const key = pathKey(hit.abs || '');
+        fileHitCounts.set(key, (fileHitCounts.get(key) || 0) + 1);
+      }
+    }
+    let lastCodeFileKey = '';
     results.forEach((row, index) => {
-      if (row.type === 'code') appendCodeRow(row.hit, index);
-      else appendFileRow(row, index);
+      if (row.type === 'code') {
+        const key = pathKey(row.hit.abs || '');
+        if (key !== lastCodeFileKey) {
+          appendCodeFileHeader(row.hit, fileHitCounts.get(key) || 1);
+          lastCodeFileKey = key;
+        }
+        appendCodeRow(row.hit, index);
+      } else {
+        lastCodeFileKey = '';
+        appendFileRow(row, index);
+      }
     });
   }
 
@@ -3984,17 +4208,453 @@ function moveQuickOpen(delta) {
   setQuickOpenActive(state.quickOpenActive + delta);
 }
 
+/* --------------------------------------------------- search replace / undo */
+
+const SKIP_REASON_TEXT = {
+  modified: '已被外部修改',
+  skipped: '未保存已跳过',
+  missing: '已不存在',
+  'not-found': '匹配位置已变化',
+  'too-large': '超过大小上限',
+  invalid: '不是有效 UTF-8 文本',
+  'write-failed': '写入失败',
+};
+
+function skippedSummary(skipped) {
+  const list = Array.isArray(skipped) ? skipped : [];
+  if (!list.length) return '';
+  const names = list
+    .slice(0, 2)
+    .map((item) => `${basename(item.abs)}（${SKIP_REASON_TEXT[item.reason] || '已跳过'}）`)
+    .join('、');
+  const more = list.length > 2 ? ` 等 ${list.length} 个文件` : '';
+  return `跳过 ${names}${more}`;
+}
+
+function renderReplaceStatus() {
+  if (!el.quickOpenReplaceStatus) return;
+  const last = state.lastReplace;
+  if (!state.searchEverywhere || !last) {
+    el.quickOpenReplaceStatus.classList.add('hidden');
+    return;
+  }
+  el.quickOpenReplaceStatus.classList.remove('hidden');
+  const skippedCount = Array.isArray(last.skipped) ? last.skipped.length : 0;
+  const skippedText = skippedCount ? `，跳过 ${skippedCount} 个文件` : '';
+  if (el.quickOpenReplaceMsg) {
+    el.quickOpenReplaceMsg.textContent = `上次替换：${last.filesCount} 个文件 ${last.hitsCount} 处${skippedText}`;
+  }
+  if (el.quickOpenUndoReplace) {
+    el.quickOpenUndoReplace.disabled = state.replaceBusy || !last.snapshotId;
+  }
+}
+
+function setReplaceBusy(busy) {
+  state.replaceBusy = busy;
+  if (el.quickOpenReplaceAll) {
+    el.quickOpenReplaceAll.disabled = busy;
+    el.quickOpenReplaceAll.textContent = busy ? '正在替换…' : '全部替换';
+  }
+  if (el.quickOpenUndoReplace) {
+    el.quickOpenUndoReplace.disabled = busy || !state.lastReplace?.snapshotId;
+  }
+  el.quickOpenList?.querySelectorAll('.quick-open-hit-replace, .quick-open-file-replace').forEach((btn) => {
+    btn.disabled = busy;
+  });
+}
+
+/** 列出面板中所有已打开且有未保存修改的标签（含非当前项目）。 */
+function listOpenDirtyTabs() {
+  const out = [];
+  const seen = new Set();
+  const add = (item) => {
+    const key = pathKey(item.abs);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(item);
+  };
+  if (state.openAbs && state.dirty) {
+    add({ abs: state.openAbs, projectId: state.selectedProjectId, active: true });
+  }
+  for (const [pid, sess] of state.tabSessions) {
+    for (const rec of sess.tabs ?? []) {
+      const isActive = state.openAbs && pathEquals(rec.abs, state.openAbs);
+      if (isActive) {
+        if (state.dirty) add({ abs: rec.abs, projectId: pid, active: true });
+        continue;
+      }
+      if (rec.cache?.dirty) {
+        add({ abs: rec.abs, projectId: pid, active: false, rec });
+      }
+    }
+  }
+  return out;
+}
+
+function findTabRecordInSession(projectId, abs) {
+  const sess = state.tabSessions.get(projectId);
+  if (!sess) return null;
+  return (sess.tabs ?? []).find((t) => pathEquals(t.abs, abs)) || null;
+}
+
+/** 保存指定的已打开未保存标签；返回 { ok, versions, error }。 */
+async function saveDirtyTabs(dirtyTabs) {
+  const versions = {};
+  try {
+    let savedAny = false;
+    for (const tab of dirtyTabs) {
+      if (tab.active && state.openAbs && pathEquals(tab.abs, state.openAbs)) {
+        if (!state.dirty || state.docKind === 'image') continue;
+        if (state.conflicted) throw new Error(`${basename(tab.abs)} 已存在外部修改冲突，请先刷新。`);
+        const doc = await callTool('save_file', {
+          abs: state.openAbs,
+          content: editorValue(),
+          expectedVersion: state.version,
+        });
+        state.version = doc.version;
+        state.dirty = false;
+        state.conflicted = false;
+        state.imageCache.delete(pathKey(doc.abs));
+        refreshFileStateLabel();
+        setStatus(`${doc.abs} · ${formatSize(doc.bytes)} · 已保存`);
+        flushEditorToTabRecord();
+        renderFileTabs();
+        versions[doc.abs] = doc.version;
+        savedAny = true;
+        continue;
+      }
+      const rec = tab.rec || findTabRecordInSession(tab.projectId, tab.abs);
+      const cache = rec?.cache;
+      if (!rec || !cache?.dirty || cache.docKind === 'image') continue;
+      if (cache.conflicted) throw new Error(`${basename(tab.abs)} 已存在外部修改冲突，请先刷新。`);
+      const doc = await callTool('save_file', {
+        abs: tab.abs,
+        content: cache.text ?? '',
+        expectedVersion: cache.version || '',
+      });
+      cache.version = doc.version;
+      cache.dirty = false;
+      cache.conflicted = false;
+      versions[doc.abs] = doc.version;
+      savedAny = true;
+    }
+    if (savedAny) renderFileTabs();
+    return { ok: true, versions };
+  } catch (error) {
+    return { ok: false, error: error?.message || '保存未保存文件失败' };
+  }
+}
+
+/** 处理替换前已打开但未保存的标签：保存继续、按需跳过或取消。 */
+async function resolveDirtyTabsForReplace(dirtyTabs, { allowSkip = true } = {}) {
+  if (!dirtyTabs.length) return { ok: true, skipPaths: [], expectedVersions: {} };
+  const names = dirtyTabs.slice(0, 3).map((t) => basename(t.abs)).join('、')
+    + (dirtyTabs.length > 3 ? ` 等 ${dirtyTabs.length} 个文件` : '');
+  const actions = [
+    { label: '取消', value: 'cancel' },
+    ...(allowSkip ? [{ label: '跳过未保存文件', value: 'skip' }] : []),
+    { label: '保存并继续', value: 'save', primary: true },
+  ];
+  const choice = await showChoiceDialog({
+    title: '有未保存的修改',
+    message: `以下已打开文件有未保存修改：${names}。是否先保存再替换？`,
+    actions,
+  });
+  if (choice === 'save') {
+    const saved = await saveDirtyTabs(dirtyTabs);
+    if (!saved.ok) {
+      toast(saved.error || '保存失败，已取消替换');
+      return { ok: false };
+    }
+    return { ok: true, skipPaths: [], expectedVersions: saved.versions };
+  }
+  if (choice === 'skip' && allowSkip) {
+    return { ok: true, skipPaths: dirtyTabs.map((t) => t.abs), expectedVersions: {} };
+  }
+  return { ok: false };
+}
+
+/** 替换后刷新已打开标签：当前干净文件原地重读，其他标签丢弃旧缓存。 */
+async function refreshOpenTabsAfterReplace(changedFiles) {
+  if (!Array.isArray(changedFiles) || !changedFiles.length) return;
+  const changedKeys = new Set(changedFiles.map((item) => pathKey(item.abs)));
+  let activeChanged = false;
+  for (const sess of state.tabSessions.values()) {
+    for (const rec of sess.tabs ?? []) {
+      if (!changedKeys.has(pathKey(rec.abs))) continue;
+      const isActive = state.openAbs && pathEquals(state.openAbs, rec.abs);
+      if (isActive) {
+        if (state.dirty) {
+          state.conflicted = true;
+          setFileState(`${basename(state.openAbs)} · 冲突`, 'error');
+          continue;
+        }
+        try {
+          const doc = await callTool('read_file', { abs: rec.abs });
+          state.version = doc.version;
+          state.conflicted = false;
+          state.dirty = false;
+          state.imageCache.delete(pathKey(doc.abs));
+          if (state.docKind === 'text' && typeof doc.content === 'string') {
+            applyDocToEditor(doc.abs, doc.content);
+            refreshFileStateLabel();
+            setStatus(`${doc.abs} · ${formatSize(doc.bytes)} · 已更新`);
+            scheduleMarkdownPreview();
+          }
+          flushEditorToTabRecord();
+          activeChanged = true;
+        } catch {
+          /* 保持原内容 */
+        }
+      } else if (rec.cache && !rec.cache.dirty) {
+        rec.cache = null;
+      }
+    }
+  }
+  renderFileTabs();
+  if (activeChanged) await refreshGitForOpenFile().catch(() => {});
+}
+
+async function handleReplaceResult(result, { mode = 'all' } = {}) {
+  const changed = Array.isArray(result?.changedFiles) ? result.changedFiles : [];
+  const skipped = Array.isArray(result?.skipped) ? result.skipped : [];
+  if (result?.snapshotId && changed.length) {
+    state.lastReplace = {
+      snapshotId: result.snapshotId,
+      filesCount: Number(result.filesCount) || changed.length,
+      hitsCount: Number(result.hitsCount) || 0,
+      skipped,
+      at: Date.now(),
+    };
+  }
+  renderReplaceStatus();
+  if (changed.length) {
+    await refreshOpenTabsAfterReplace(changed);
+    if (state.searchEverywhere && !el.quickOpen.classList.contains('hidden')) {
+      resetCodeSearch();
+      scheduleCodeSearch(true);
+    } else {
+      resetCodeSearch();
+    }
+    const skipText = skipped.length ? `，${skippedSummary(skipped)}` : '';
+    toast(`已在 ${result.filesCount} 个文件中替换 ${result.hitsCount} 处${skipText}`, {
+      actionLabel: result.snapshotId ? '撤回' : '',
+      onAction: result.snapshotId ? () => { void revertLastReplace(); } : null,
+    });
+    return;
+  }
+  if (skipped.length) {
+    toast(`未替换：${skippedSummary(skipped)}`);
+  } else {
+    toast('没有匹配的内容。');
+  }
+  if (state.searchEverywhere) {
+    resetCodeSearch();
+    scheduleCodeSearch(true);
+  }
+}
+
+async function replaceAllHits() {
+  if (!state.searchEverywhere || state.replaceBusy) return;
+  const query = el.quickOpenInput.value.trim();
+  if (query.length < 2) {
+    toast('请至少输入 2 个字符后再替换。');
+    return;
+  }
+  const replaceWith = el.quickOpenReplaceInput?.value ?? state.replaceWith ?? '';
+  const baseParams = buildSearchParams(query);
+  setReplaceBusy(true);
+  try {
+    let skipPaths = [];
+    let expectedVersions = {};
+    let plan = await callTool('replace_in_files', {
+      ...baseParams,
+      replaceWith,
+      mode: 'all',
+      searchId: state.codeSearchId || undefined,
+      dryRun: true,
+    });
+    if (!plan?.filesCount) {
+      const skipped = Array.isArray(plan?.skipped) ? plan.skipped : [];
+      toast(skipped.length ? `没有可替换的匹配（${skippedSummary(skipped)}）` : '没有可替换的匹配。');
+      return;
+    }
+    const affectedKeys = new Set((plan.files || []).map((item) => pathKey(item.abs)));
+    const dirtyTabs = listOpenDirtyTabs().filter((tab) => affectedKeys.has(pathKey(tab.abs)));
+    if (dirtyTabs.length) {
+      const resolved = await resolveDirtyTabsForReplace(dirtyTabs, { allowSkip: true });
+      if (!resolved.ok) return;
+      skipPaths = resolved.skipPaths;
+      expectedVersions = resolved.expectedVersions;
+      plan = await callTool('replace_in_files', {
+        ...baseParams,
+        replaceWith,
+        mode: 'all',
+        searchId: state.codeSearchId || undefined,
+        skipPaths,
+        expectedVersions: Object.keys(expectedVersions).length ? expectedVersions : undefined,
+        dryRun: true,
+      });
+      if (!plan?.filesCount) {
+        toast('没有可替换的匹配。');
+        return;
+      }
+    }
+    const skippedCount = Array.isArray(plan.skipped) ? plan.skipped.length : 0;
+    const skipNote = skippedCount ? `，跳过 ${skippedCount} 个文件` : '';
+    const confirmed = await showChoiceDialog({
+      title: '全部替换？',
+      message: `将在 ${plan.filesCount} 个文件中替换 ${plan.hitsCount} 处匹配${skipNote}。是否继续？`,
+      actions: [
+        { label: '取消', value: 'cancel' },
+        { label: '全部替换', value: 'ok', primary: true },
+      ],
+    });
+    if (confirmed !== 'ok') return;
+    const result = await callTool('replace_in_files', {
+      ...baseParams,
+      replaceWith,
+      mode: 'all',
+      searchId: state.codeSearchId || undefined,
+      expectedVersions: plan.expectedVersions || undefined,
+      skipPaths,
+      dryRun: false,
+    });
+    await handleReplaceResult(result, { mode: 'all' });
+  } catch (error) {
+    toast(error?.message || '替换失败');
+  } finally {
+    setReplaceBusy(false);
+    renderReplaceStatus();
+  }
+}
+
+async function replaceFileHits(hit) {
+  if (!state.searchEverywhere || state.replaceBusy || !hit?.abs) return;
+  const query = el.quickOpenInput.value.trim();
+  if (query.length < 2) {
+    toast('请至少输入 2 个字符后再替换。');
+    return;
+  }
+  const replaceWith = el.quickOpenReplaceInput?.value ?? state.replaceWith ?? '';
+  const baseParams = buildSearchParams(query);
+  setReplaceBusy(true);
+  try {
+    const dirtyTabs = listOpenDirtyTabs().filter((tab) => pathEquals(tab.abs, hit.abs));
+    let expectedVersions;
+    if (dirtyTabs.length) {
+      const resolved = await resolveDirtyTabsForReplace(dirtyTabs, { allowSkip: false });
+      if (!resolved.ok) return;
+      expectedVersions = resolved.expectedVersions;
+    }
+    const result = await callTool('replace_in_files', {
+      ...baseParams,
+      replaceWith,
+      mode: 'file',
+      abs: hit.abs,
+      searchId: state.codeSearchId || undefined,
+      expectedVersions: expectedVersions && Object.keys(expectedVersions).length ? expectedVersions : undefined,
+      dryRun: false,
+    });
+    await handleReplaceResult(result, { mode: 'file' });
+  } catch (error) {
+    toast(error?.message || '替换失败');
+  } finally {
+    setReplaceBusy(false);
+    renderReplaceStatus();
+  }
+}
+
+async function replaceSingleHit(hit) {
+  if (!state.searchEverywhere || state.replaceBusy || !hit?.abs) return;
+  const query = el.quickOpenInput.value.trim();
+  if (query.length < 2) {
+    toast('请至少输入 2 个字符后再替换。');
+    return;
+  }
+  const replaceWith = el.quickOpenReplaceInput?.value ?? state.replaceWith ?? '';
+  const baseParams = buildSearchParams(query);
+  setReplaceBusy(true);
+  try {
+    const dirtyTabs = listOpenDirtyTabs().filter((tab) => pathEquals(tab.abs, hit.abs));
+    let expectedVersions;
+    if (dirtyTabs.length) {
+      const resolved = await resolveDirtyTabsForReplace(dirtyTabs, { allowSkip: false });
+      if (!resolved.ok) return;
+      expectedVersions = resolved.expectedVersions;
+    }
+    const result = await callTool('replace_in_files', {
+      ...baseParams,
+      replaceWith,
+      mode: 'single',
+      abs: hit.abs,
+      line: hit.line,
+      column: hit.column,
+      length: hit.length,
+      searchId: state.codeSearchId || undefined,
+      expectedVersions: expectedVersions && Object.keys(expectedVersions).length ? expectedVersions : undefined,
+      dryRun: false,
+    });
+    await handleReplaceResult(result, { mode: 'single' });
+  } catch (error) {
+    toast(error?.message || '替换失败');
+  } finally {
+    setReplaceBusy(false);
+    renderReplaceStatus();
+  }
+}
+
+async function revertLastReplace() {
+  const last = state.lastReplace;
+  if (!last?.snapshotId || state.replaceBusy) return;
+  setReplaceBusy(true);
+  try {
+    const res = await callTool('revert_replace', { snapshotId: last.snapshotId });
+    const restored = Array.isArray(res.restored) ? res.restored : [];
+    const skipped = Array.isArray(res.skipped) ? res.skipped : [];
+    state.lastReplace = null;
+    renderReplaceStatus();
+    if (restored.length) await refreshOpenTabsAfterReplace(restored);
+    if (state.searchEverywhere && !el.quickOpen.classList.contains('hidden')) {
+      resetCodeSearch();
+      scheduleCodeSearch(true);
+    } else {
+      resetCodeSearch();
+    }
+    if (skipped.length) {
+      toast(`已撤回 ${restored.length} 个文件，${skippedSummary(skipped)}`);
+    } else if (restored.length) {
+      toast(`已撤回替换（${restored.length} 个文件）`);
+    } else {
+      toast('未能撤回：文件已被外部修改或删除');
+    }
+  } catch (error) {
+    if (/快照|过期/.test(error?.message || '')) {
+      state.lastReplace = null;
+      renderReplaceStatus();
+    }
+    toast(error?.message || '撤回失败');
+  } finally {
+    setReplaceBusy(false);
+    renderReplaceStatus();
+  }
+}
+
 function applySearchChrome() {
   if (!el.quickOpen) return;
-  el.quickOpenTabs?.classList.toggle('hidden', !state.searchEverywhere);
-  el.quickOpen.setAttribute('aria-label', state.searchEverywhere ? '搜索文件和代码' : '快速打开文件');
-  el.quickOpenInput.placeholder = state.searchEverywhere
-    ? '搜索文件和代码（当前项目）…'
+  const everywhere = state.searchEverywhere;
+  el.quickOpenHead?.classList.toggle('hidden', !everywhere);
+  el.quickOpenOptions?.classList.toggle('hidden', !everywhere || state.searchTab === 'files');
+  el.quickOpenReplaceRow?.classList.toggle('hidden', !everywhere || state.searchTab === 'files');
+  el.quickOpen.setAttribute('aria-label', everywhere ? '搜索文件和代码' : '快速打开文件');
+  const scopeText = state.searchScope === 'all' ? '所有项目' : '当前项目';
+  el.quickOpenInput.placeholder = everywhere
+    ? `搜索${scopeText}的文件和代码…`
     : '输入文件名快速打开…';
-  el.quickOpenInput.setAttribute('aria-label', state.searchEverywhere ? '搜索文件和代码' : '搜索文件');
-  el.quickOpenList?.setAttribute('aria-label', state.searchEverywhere ? '搜索结果' : '文件列表');
+  el.quickOpenInput.setAttribute('aria-label', everywhere ? `搜索${scopeText}的文件和代码` : '搜索文件');
+  el.quickOpenList?.setAttribute('aria-label', everywhere ? '搜索结果' : '文件列表');
   if (el.quickOpenHint) {
-    el.quickOpenHint.textContent = state.searchEverywhere
+    el.quickOpenHint.textContent = everywhere
       ? 'Tab 切换 · ↑↓ 选择 · Enter 打开 · Esc 关闭'
       : '↑↓ 选择 · Enter 打开 · Esc 关闭';
   }
@@ -4003,6 +4663,26 @@ function applySearchChrome() {
     tab.classList.toggle('active', active);
     tab.setAttribute('aria-selected', String(active));
   });
+  el.quickOpenScope?.querySelectorAll('.quick-open-scope-btn').forEach((btn) => {
+    const active = btn.dataset.scope === state.searchScope;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  const setToggle = (node, active) => {
+    if (!node) return;
+    node.classList.toggle('active', active);
+    node.setAttribute('aria-pressed', String(active));
+  };
+  setToggle(el.quickOpenCase, state.searchCaseSensitive);
+  setToggle(el.quickOpenWord, state.searchWholeWord);
+  setToggle(el.quickOpenRegex, state.searchRegex);
+  if (el.quickOpenGlob && el.quickOpenGlob.value !== state.searchGlob) {
+    el.quickOpenGlob.value = state.searchGlob;
+  }
+  if (el.quickOpenReplaceInput && el.quickOpenReplaceInput.value !== state.replaceWith) {
+    el.quickOpenReplaceInput.value = state.replaceWith;
+  }
+  renderReplaceStatus();
 }
 
 function setSearchTab(mode) {
@@ -4014,6 +4694,28 @@ function setSearchTab(mode) {
   applySearchChrome();
   // 先排上搜索再重绘，空列表才会显示「正在搜索」而不是「没有匹配」。
   scheduleCodeSearch();
+  renderQuickOpen();
+}
+
+function setSearchScope(scope) {
+  if (!state.searchEverywhere) return;
+  const next = scope === 'all' ? 'all' : 'project';
+  if (next === state.searchScope) return;
+  state.searchScope = next;
+  state.quickOpenActive = 0;
+  resetCodeSearch();
+  applySearchChrome();
+  scheduleCodeSearch(true);
+  renderQuickOpen();
+}
+
+function toggleSearchOption(key) {
+  if (!state.searchEverywhere) return;
+  state[key] = !state[key];
+  state.quickOpenActive = 0;
+  resetCodeSearch();
+  applySearchChrome();
+  scheduleCodeSearch(true);
   renderQuickOpen();
 }
 
@@ -4094,10 +4796,26 @@ function revealEditorPosition(line, column, length = 0) {
   editor.focus();
 }
 
+function switchProjectContext(projectId) {
+  if (!projectId || projectId === state.selectedProjectId) return;
+  flushEditorToTabRecord();
+  schedulePersistTabSessions();
+  state.selectedProjectId = projectId;
+  try {
+    localStorage.setItem(STORAGE_PROJECT, projectId);
+  } catch {
+    /* iframe storage */
+  }
+  populateProjectSelect();
+  renderTree();
+  renderFileTabs();
+}
+
 async function acceptCodeHit(hit) {
   if (!hit?.abs) return;
   closeQuickOpen(false);
   try {
+    switchProjectContext(hit.projectId);
     if (!pathEquals(hit.abs, state.openAbs)) await requestOpenFile(hit.abs, { pinned: true });
   } catch {
     return;
@@ -4125,19 +4843,7 @@ async function acceptQuickOpen(index) {
     codeEditor?.focus();
     return;
   }
-  if (pick.projectId && pick.projectId !== state.selectedProjectId) {
-    flushEditorToTabRecord();
-    schedulePersistTabSessions();
-    state.selectedProjectId = pick.projectId;
-    try {
-      localStorage.setItem(STORAGE_PROJECT, pick.projectId);
-    } catch {
-      /* iframe storage */
-    }
-    populateProjectSelect();
-    renderTree();
-    renderFileTabs();
-  }
+  switchProjectContext(pick.projectId);
   await requestOpenFile(pick.abs, { pinned: true });
 }
 
@@ -4270,6 +4976,49 @@ el.quickOpenTabs?.addEventListener('click', (event) => {
   if (!tab?.dataset.mode) return;
   setSearchTab(tab.dataset.mode);
   el.quickOpenInput.focus();
+});
+
+el.quickOpenScope?.addEventListener('click', (event) => {
+  const btn = event.target.closest('.quick-open-scope-btn');
+  if (!btn?.dataset.scope) return;
+  setSearchScope(btn.dataset.scope);
+  el.quickOpenInput.focus();
+});
+
+el.quickOpenCase?.addEventListener('click', () => toggleSearchOption('searchCaseSensitive'));
+el.quickOpenWord?.addEventListener('click', () => toggleSearchOption('searchWholeWord'));
+el.quickOpenRegex?.addEventListener('click', () => toggleSearchOption('searchRegex'));
+
+el.quickOpenGlob?.addEventListener('input', () => {
+  state.searchGlob = el.quickOpenGlob.value;
+  state.quickOpenActive = 0;
+  if (state.searchEverywhere) {
+    resetCodeSearch();
+    scheduleCodeSearch();
+  }
+  renderQuickOpen();
+});
+
+el.quickOpenReplaceInput?.addEventListener('input', () => {
+  state.replaceWith = el.quickOpenReplaceInput.value;
+});
+
+el.quickOpenReplaceInput?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    void replaceAllHits();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeQuickOpen();
+  }
+});
+
+el.quickOpenReplaceAll?.addEventListener('click', () => {
+  void replaceAllHits();
+});
+
+el.quickOpenUndoReplace?.addEventListener('click', () => {
+  void revertLastReplace();
 });
 
 el.quickOpen?.addEventListener('mousedown', (event) => {

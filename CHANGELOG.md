@@ -4,6 +4,22 @@ Every published version of antigravity-sidebench, newest first. The release
 workflow reads this file, so GitHub releases and both sites stay in sync.
 `npm run changelog` regenerates the site data after an edit.
 
+## 0.1.6 — 2026-12-15
+
+### English
+- Double-tap `Shift` search: switch scope between the current project and all projects; cross-project search covers files and code with project badges on result rows.
+- Match options: case-sensitive toggle (smart case by default), whole-word, regular expressions, and include/exclude glob filters (e.g. `src/**/*.ts, !dist/**`).
+- Global replace: single-match, per-file, and replace-all; replace-all confirms with affected file and hit counts first, and unsaved open tabs can be saved or skipped.
+- Safety: the server verifies each file's content hash before writing, skips and reports externally modified files, preserves UTF-8 BOM and CRLF line endings, and stores a rollback snapshot with one-click undo from the panel.
+- Search and replace remain app-only tools (`search_code`, `replace_in_files`, `revert_replace`), so the model's tool list is unchanged.
+
+### 中文
+- 双击 `Shift` 搜索弹窗支持在「当前项目 / 所有项目」之间切换；跨项目同时覆盖文件与代码，结果行显示所属项目名。
+- 匹配选项新增区分大小写开关（默认智能大小写）、全字匹配、正则表达式与包含/排除 glob（如 `src/**/*.ts, !dist/**`）。
+- 全局替换支持单条替换、按文件替换与全部替换；全部替换前弹出确认框显示受影响文件数与命中数；有未保存的已打开标签会先提示保存或跳过。
+- 安全模型：服务端写前逐文件校验内容哈希，外部已改动的文件跳过并报告，保留 UTF-8 BOM 与 CRLF；替换后生成回滚快照，可在面板一键撤回。
+- 搜索与替换仍为仅面板可用的 appOnly 工具（`search_code`、`replace_in_files`、`revert_replace`），模型的工具列表不变。
+
 ## 0.1.5 — 2026-12-15
 
 ### English

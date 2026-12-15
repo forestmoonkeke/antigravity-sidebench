@@ -31,8 +31,9 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 - **内嵌终端**：真实的 PTY，运行 PowerShell 7（`pwsh`），可开多个标签，主题与字体独立配置，
   与 Agent 会话无关。
 - **快速打开**：`Ctrl+P` 跳转到当前项目的任意文件（含可预览图片）。
-- **搜索代码**：双击 `Shift` 打开「文件 + 代码」搜索（只在当前项目内），输入关键词即可看到命中行与行号，
-  打开后跳到命中处并选中关键词；Esc 关闭。
+- **搜索与替换**：双击 `Shift` 打开「文件 + 代码」搜索，可在「当前项目 / 所有项目」间切换；
+  支持区分大小写（默认智能大小写）、全字匹配、正则与包含/排除 glob；支持单条、按文件与全部替换，
+  全部替换前会确认受影响文件与命中数，写前校验哈希并生成可一键撤回的快照。
 - **外观设置**：界面/代码字体、字号、密度、明暗主题（默认跟随 Antigravity）、编辑器与终端选项，
   每一项都能单独恢复默认。
 - **对 Agent 友好**：`open_editor`、`load_all`、`read_file`、`read_image`、`save_file`、`create_file`、
@@ -49,12 +50,12 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ### 方式一：安装包（推荐）
 
-1. 下载 [antigravity-sidebench-0.1.5-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.5/antigravity-sidebench-0.1.5-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
+1. 下载 [antigravity-sidebench-0.1.6-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.6/antigravity-sidebench-0.1.6-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
 2. 解压到 Antigravity 插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层）：
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.5-plugin.zip" .
+   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.6-plugin.zip" .
    cd antigravity-sidebench
    npm install --omit=dev
    ```
@@ -109,7 +110,7 @@ npm run install-plugin
 | --- | --- |
 | 切换项目 | 顶栏项目选择器（数字为待提交改动数） |
 | 打开文件 | 点击文件树，或 `Ctrl+P` |
-| 搜索文件与代码 | 双击 `Shift`（需面板或编辑器有焦点），结果分「全部 / 文件 / 代码」，`Tab` 切换 |
+| 搜索文件与代码 | 双击 `Shift`（需面板或编辑器有焦点），可在「当前项目 / 所有项目」间切换，结果分「全部 / 文件 / 代码」，`Tab` 切换；支持匹配选项与全局替换 |
 | 保存 | `Ctrl+S` 或顶栏 **保存** |
 | 新建文件 | 顶栏 **新建文件** |
 | 预览 | 编辑器上方右侧的「源码 / 预览」切换 |
@@ -118,9 +119,7 @@ npm run install-plugin
 | 终端 | **终端** 标签，点 `+` 新开会话 |
 | 设置 | 顶栏齿轮按钮 |
 
-双击 `Shift` 的搜索按纯文本子串匹配，关键词含有大写字母时区分大小写；只搜当前选中项目的已登记文件夹。
-一次查询最多返回 2000 处匹配，列表先给 200 条，底部可继续「加载更多结果」。面板以 iframe 运行，
-所以双击 `Shift` 只在面板或编辑器拥有焦点时生效。
+双击 `Shift` 的搜索默认按纯文本子串匹配并启用智能大小写（关键词含大写字母时自动区分大小写）；可在顶部切换当前项目 / 所有项目，并开启区分大小写、全字匹配、正则或包含/排除 glob（如 `src/**/*.ts, !dist/**`）。搜索框下方可输入替换内容，支持单条替换、替换此文件与全部替换；全部替换前会弹出确认并显示受影响文件数与命中数，外部已改动的文件会被跳过，替换后可在弹窗内或提示条一键撤回。一次查询最多返回 2000 处匹配，列表先给 200 条，底部可继续「加载更多结果」。面板以 iframe 运行，所以双击 `Shift` 只在面板或编辑器拥有焦点时生效。
 
 ## 设置与数据
 
@@ -139,6 +138,7 @@ npm run install-plugin
 - 路径必须落在 Antigravity 已注册的项目文件夹内；`..` 穿越与项目目录之外的路径一律拒绝。
 - 文件树列出全部文件，二进制与超大文件也在内；编辑器可以打开 8 MB 以内的 UTF-8 文本，图片可预览 10 MB 以内的常见格式，其余会提示无法打开。
 - 文件树展示完整目录，包括 `node_modules`、`.git`、`dist`、`build`、虚拟环境等；只跳过符号链接，避免树中的链接指向项目文件夹之外。
+- 全局替换写入前会逐文件校验内容哈希：搜索后被外部修改的文件会跳过并报告，替换后保留回滚快照，撤回时同样校验文件是否再次被改动。
 - `Ctrl+P` 与双击 `Shift` 的索引只收录源码：`node_modules`、`.git`、`dist`、`build`、虚拟环境等依赖与构建目录整棵跳过（文件树仍完整显示）；需要连依赖一起搜索时，启动前设 `SIDEBENCH_INDEX_ALL=1`。
 - README 中的外部图片由本地 MCP 服务代取（仅 http/https、单体 5 MB 以内），并拒绝本地与私有网络地址；面板本身不直接联网。
 - 终端以你的用户身份和完整 shell 权限运行，在其中的操作等同于在本机任何终端里的操作。
