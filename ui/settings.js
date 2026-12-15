@@ -9,7 +9,7 @@
  * would be silently replaced by the host palette.
  */
 
-import { icon } from './icons.js';
+import { icon, iconEl } from './icons.js';
 import { ICON_SET_IDS } from './icon-sets.js';
 
 const STORAGE_KEY = ['sidebench', 'settings', 'v1'].join('.');
@@ -63,6 +63,33 @@ const LIMITS = {
   codeFontSize: [10, 20],
   terminalFontSize: [9, 24],
 };
+
+const UI_FONT_OPTIONS = [
+  ['google-sans-flex', 'Google Sans（推荐）'],
+  ['follow-host', '跟随 Antigravity'],
+  ['segoe-ui', 'Segoe UI'],
+  ['microsoft-yahei', '微软雅黑'],
+  ['system-sans', '系统无衬线'],
+];
+
+const MONO_FONT_OPTIONS = [
+  ['google-sans-code', 'Google Sans Code（推荐）'],
+  ['cascadia-mono', 'Cascadia Mono'],
+  ['consolas', 'Consolas'],
+  ['jetbrains-mono', 'JetBrains Mono'],
+  ['follow-host', '跟随 Antigravity'],
+];
+
+const TERMINAL_FONT_OPTIONS = [
+  ['windows-terminal', '跟随 Windows Terminal'],
+  ['google-sans-code', 'Google Sans Code'],
+  ['cascadia-mono', 'Cascadia Mono'],
+  ['consolas', 'Consolas'],
+  ['jetbrains-mono', 'JetBrains Mono'],
+];
+
+const uiFontFamily = (value) => UI_FONTS[value] || '';
+const monoFontFamily = (value) => (value === 'windows-terminal' ? '' : MONO_FONTS[value] || '');
 
 /** Light / dark palettes in the same GitHub-ish range the plugin already uses. */
 const PALETTE = {
@@ -393,10 +420,13 @@ export function applyAppearance() {
 /* ------------------------------------------------------------------ modal */
 
 const els = {};
+let selects = {};
 let draft = null;
 let applyHandler = null;
 let terminalInfoGetter = null;
 let openFlag = false;
+let lastPreviewKey = '';
+let customSelectsReady = false;
 
 function getPath(obj, path) {
   return path.split('.').reduce((acc, key) => (acc == null ? acc : acc[key]), obj);
@@ -429,11 +459,239 @@ function hostSizeText(path) {
 function previewFonts() {
   const text = els.previewText;
   const code = els.previewCode;
-  if (!text || !code) return;
+  if (!text || !code || !draft) return;
+  const key = `${draft.uiFont}|${draft.uiFontSize}|${draft.codeFont}|${draft.codeFontSize}`;
+  if (lastPreviewKey && key !== lastPreviewKey) {
+    for (const el of [text, code]) {
+      el.classList.remove('preview-pulse');
+      void el.offsetWidth;
+      el.classList.add('preview-pulse');
+    }
+  }
+  lastPreviewKey = key;
   text.style.fontFamily = UI_FONTS[draft.uiFont] || '';
   text.style.fontSize = `${draft.uiFontSize ?? hostBaseFontSize()}px`;
   code.style.fontFamily = MONO_FONTS[draft.codeFont] || '';
   code.style.fontSize = `${draft.codeFontSize ?? draft.uiFontSize ?? hostBaseFontSize()}px`;
+}
+
+function syncRangeFill(input) {
+  if (!input || input.type !== 'range') return;
+  const min = Number(input.min);
+  const max = Number(input.max);
+  const val = Number(input.value);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
+  const pct = ((val - min) / (max - min)) * 100;
+  input.style.setProperty('--fill', `${Math.min(100, Math.max(0, pct))}%`);
+}
+
+function updateSegThumb(group) {
+  if (!group) return;
+  const thumb = group.querySelector('.seg-thumb');
+  if (!thumb) return;
+  const active = group.querySelector('button[data-value][aria-pressed="true"]');
+  if (!active) {
+    group.classList.remove('has-thumb');
+    return;
+  }
+  const groupRect = group.getBoundingClientRect();
+  const activeRect = active.getBoundingClientRect();
+  const width = activeRect.width;
+  const x = activeRect.left - groupRect.left + group.scrollLeft;
+  thumb.style.width = `${width}px`;
+  thumb.style.transform = `translateX(${x}px)`;
+  group.classList.add('has-thumb');
+}
+
+function updateAllSegThumbs() {
+  if (!els.overlay) return;
+  for (const group of els.overlay.querySelectorAll('.seg')) updateSegThumb(group);
+}
+
+function closeAllCustomSelects() {
+  for (const ctrl of Object.values(selects)) ctrl?.close?.();
+}
+
+function setupCustomSelect(rootId, { options, fontFamily, onChange }) {
+  const root = document.getElementById(rootId);
+  if (!root) return null;
+  const trigger = root.querySelector('.custom-select-trigger');
+  const valueEl = root.querySelector('.custom-select-value');
+  const menu = root.querySelector('.custom-select-menu');
+  if (!trigger || !valueEl || !menu) return null;
+
+  menu.innerHTML = '';
+  const optionEls = options.map(([value, label], i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'custom-select-option';
+    btn.role = 'option';
+    btn.id = `${rootId}-opt-${i}`;
+    btn.dataset.value = value;
+    btn.setAttribute('aria-selected', 'false');
+    const span = document.createElement('span');
+    span.className = 'custom-select-option-label';
+    span.textContent = label;
+    const fam = fontFamily(value);
+    if (fam) span.style.fontFamily = fam;
+    btn.append(span, iconEl('check', 'custom-select-check'));
+    menu.appendChild(btn);
+    return btn;
+  });
+
+  let currentValue = '';
+  let activeIndex = -1;
+  let open = false;
+
+  const labelFor = (value) => options.find(([v]) => v === value)?.[1] || '';
+
+  const setActive = (index) => {
+    activeIndex = index;
+    for (let i = 0; i < optionEls.length; i++) {
+      optionEls[i].classList.toggle('is-active', i === index);
+    }
+    if (index >= 0 && optionEls[index]) {
+      menu.setAttribute('aria-activedescendant', optionEls[index].id);
+      optionEls[index].scrollIntoView({ block: 'nearest' });
+    } else {
+      menu.removeAttribute('aria-activedescendant');
+    }
+  };
+
+  const positionMenu = () => {
+    root.classList.remove('is-up');
+    const body = els.overlay?.querySelector('.settings-body');
+    if (!body) return;
+    const menuHeight = Math.min(menu.scrollHeight, 240);
+    const triggerRect = trigger.getBoundingClientRect();
+    const bodyRect = body.getBoundingClientRect();
+    const spaceBelow = bodyRect.bottom - triggerRect.bottom;
+    const spaceAbove = triggerRect.top - bodyRect.top;
+    if (spaceBelow < menuHeight + 12 && spaceAbove > spaceBelow) root.classList.add('is-up');
+  };
+
+  const close = () => {
+    if (!open) return;
+    open = false;
+    root.classList.remove('open');
+    root.classList.remove('is-up');
+    trigger.setAttribute('aria-expanded', 'false');
+    setActive(-1);
+  };
+
+  const openMenu = () => {
+    closeAllCustomSelects();
+    open = true;
+    root.classList.add('open');
+    trigger.setAttribute('aria-expanded', 'true');
+    positionMenu();
+    const selectedIndex = optionEls.findIndex((el) => el.dataset.value === currentValue);
+    setActive(selectedIndex >= 0 ? selectedIndex : 0);
+  };
+
+  const pick = (value) => {
+    if (value === currentValue) {
+      close();
+      return;
+    }
+    currentValue = value;
+    onChange?.(value);
+    close();
+  };
+
+  const setValue = (value) => {
+    currentValue = value;
+    const label = labelFor(value);
+    valueEl.textContent = label;
+    const fam = fontFamily(value);
+    valueEl.style.fontFamily = fam || '';
+    for (const el of optionEls) {
+      const selected = el.dataset.value === value;
+      el.setAttribute('aria-selected', String(selected));
+      el.classList.toggle('is-selected', selected);
+    }
+  };
+
+  const getValue = () => currentValue;
+
+  trigger.addEventListener('click', () => {
+    if (open) close();
+    else openMenu();
+  });
+
+  trigger.addEventListener('keydown', (event) => {
+    const { key } = event;
+    if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' || key === ' ' || key === 'Home' || key === 'End') {
+      event.preventDefault();
+    }
+    if (!open && (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' || key === ' ')) {
+      openMenu();
+      return;
+    }
+    if (!open) return;
+    if (key === 'Escape') {
+      close();
+      return;
+    }
+    if (key === 'ArrowDown') setActive(Math.min(optionEls.length - 1, activeIndex < 0 ? 0 : activeIndex + 1));
+    else if (key === 'ArrowUp') setActive(Math.max(0, activeIndex < 0 ? 0 : activeIndex - 1));
+    else if (key === 'Home') setActive(0);
+    else if (key === 'End') setActive(optionEls.length - 1);
+    else if (key === 'Enter' || key === ' ') {
+      if (activeIndex >= 0 && optionEls[activeIndex]) pick(optionEls[activeIndex].dataset.value);
+    }
+  });
+
+  menu.addEventListener('pointerdown', (event) => event.preventDefault());
+  menu.addEventListener('pointerleave', () => setActive(-1));
+  for (let i = 0; i < optionEls.length; i++) {
+    const el = optionEls[i];
+    el.addEventListener('click', () => pick(el.dataset.value));
+    el.addEventListener('pointerenter', () => setActive(i));
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!open) return;
+    if (root.contains(/** @type {Node} */ (event.target))) return;
+    close();
+  });
+
+  return { setValue, getValue, open: openMenu, close, trigger, root };
+}
+
+function initCustomSelects() {
+  if (customSelectsReady) return;
+  customSelectsReady = true;
+  selects.uiFont = setupCustomSelect('setUiFont', {
+    options: UI_FONT_OPTIONS,
+    fontFamily: uiFontFamily,
+    onChange: (value) => {
+      draft.uiFont = value;
+      syncControls();
+    },
+  });
+  selects.codeFont = setupCustomSelect('setCodeFont', {
+    options: MONO_FONT_OPTIONS,
+    fontFamily: monoFontFamily,
+    onChange: (value) => {
+      draft.codeFont = value;
+      syncControls();
+    },
+  });
+  selects.terminalFont = setupCustomSelect('setTerminalFont', {
+    options: TERMINAL_FONT_OPTIONS,
+    fontFamily: monoFontFamily,
+    onChange: (value) => {
+      if (value === 'windows-terminal') {
+        draft.terminal.fontMode = 'windows-terminal';
+        draft.terminal.fontSize = null;
+      } else {
+        draft.terminal.fontMode = 'custom';
+        draft.terminal.fontFace = value;
+      }
+      syncControls();
+    },
+  });
 }
 
 function updateValueLabel(path, input, label) {
@@ -441,6 +699,20 @@ function updateValueLabel(path, input, label) {
   const value = getPath(draft, path);
   label.textContent = value == null ? hostSizeText(path) : `${value}px`;
   if (path === 'terminal.fontSize' && input) input.disabled = draft.terminal.fontMode !== 'custom';
+}
+
+function settingsEqual(a, b) {
+  const left = normalize(clone(a));
+  const right = normalize(clone(b));
+  left.updatedAt = 0;
+  right.updatedAt = 0;
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function syncApplyButton() {
+  if (!els.apply || !draft) return;
+  const dirty = !settingsEqual(draft, getSettings());
+  els.apply.disabled = !dirty;
 }
 
 function syncResetButtons() {
@@ -453,10 +725,11 @@ function syncResetButtons() {
 
 function syncControls() {
   const s = draft;
-  if (!els.overlay) return;
+  if (!els.overlay || !s) return;
 
-  els.uiFont.value = s.uiFont;
-  els.codeFont.value = s.codeFont;
+  selects.uiFont?.setValue(s.uiFont);
+  selects.codeFont?.setValue(s.codeFont);
+  selects.terminalFont?.setValue(s.terminal.fontMode === 'custom' ? s.terminal.fontFace : 'windows-terminal');
 
   els.uiFontSize.value = String(s.uiFontSize ?? Math.round(hostBaseFontSize()));
   els.codeFontSize.value = String(s.codeFontSize ?? Math.round(s.uiFontSize ?? hostBaseFontSize()));
@@ -464,45 +737,47 @@ function syncControls() {
   updateValueLabel('uiFontSize', els.uiFontSize, els.uiFontSizeValue);
   updateValueLabel('codeFontSize', els.codeFontSize, els.codeFontSizeValue);
   updateValueLabel('terminal.fontSize', els.terminalFontSize, els.terminalFontSizeValue);
+  syncRangeFill(els.uiFontSize);
+  syncRangeFill(els.codeFontSize);
+  syncRangeFill(els.terminalFontSize);
+  syncRangeFill(els.iconContrast);
 
-  for (const btn of els.densityGroup.querySelectorAll('button')) {
+  for (const btn of els.densityGroup.querySelectorAll('button[data-value]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.value === s.density));
   }
-  for (const btn of els.themeGroup.querySelectorAll('button')) {
+  for (const btn of els.themeGroup.querySelectorAll('button[data-value]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.value === s.theme));
   }
-  for (const btn of els.iconThemeGroup.querySelectorAll('button')) {
+  for (const btn of els.iconThemeGroup.querySelectorAll('button[data-value]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.value === s.iconTheme));
   }
   els.iconContrast.value = String(s.iconContrast);
   if (els.iconContrastValue) els.iconContrastValue.textContent = `${s.iconContrast.toFixed(1)}:1`;
-  for (const btn of els.terminalThemeGroup.querySelectorAll('button')) {
+  for (const btn of els.terminalThemeGroup.querySelectorAll('button[data-value]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.value === s.terminal.theme));
   }
-  for (const btn of els.tabSizeGroup.querySelectorAll('button')) {
+  for (const btn of els.tabSizeGroup.querySelectorAll('button[data-value]')) {
     btn.setAttribute('aria-pressed', String(Number(btn.dataset.value) === s.editor.tabSize));
   }
   els.wordWrap.setAttribute('aria-pressed', String(s.editor.wordWrap));
   els.minimap.setAttribute('aria-pressed', String(s.editor.minimap));
   els.ligatures.setAttribute('aria-pressed', String(s.editor.ligatures));
 
-  els.terminalFont.value = s.terminal.fontMode === 'custom' ? s.terminal.fontFace : 'windows-terminal';
   els.terminalFontSize.disabled = s.terminal.fontMode !== 'custom';
 
   previewFonts();
   syncResetButtons();
+  syncApplyButton();
+  requestAnimationFrame(updateAllSegThumbs);
 }
 
 function cacheEls() {
   const byId = (id) => document.getElementById(id);
   els.overlay = byId('settingsOverlay');
-  els.uiFont = byId('setUiFont');
-  els.codeFont = byId('setCodeFont');
   els.uiFontSize = byId('setUiFontSize');
   els.uiFontSizeValue = byId('setUiFontSizeValue');
   els.codeFontSize = byId('setCodeFontSize');
   els.codeFontSizeValue = byId('setCodeFontSizeValue');
-  els.terminalFont = byId('setTerminalFont');
   els.terminalFontSize = byId('setTerminalFontSize');
   els.terminalFontSizeValue = byId('setTerminalFontSizeValue');
   els.densityGroup = byId('setDensity');
@@ -520,38 +795,23 @@ function cacheEls() {
   els.apply = byId('settingsApply');
   els.cancel = byId('settingsCancel');
   els.close = byId('settingsClose');
+  initCustomSelects();
 }
 
 function bindControls() {
-  els.uiFont.addEventListener('change', () => {
-    draft.uiFont = els.uiFont.value;
-    syncControls();
-  });
-  els.codeFont.addEventListener('change', () => {
-    draft.codeFont = els.codeFont.value;
-    syncControls();
-  });
   els.uiFontSize.addEventListener('input', () => {
     draft.uiFontSize = clamp(els.uiFontSize.value, LIMITS.uiFontSize);
+    syncRangeFill(els.uiFontSize);
     syncControls();
   });
   els.codeFontSize.addEventListener('input', () => {
     draft.codeFontSize = clamp(els.codeFontSize.value, LIMITS.codeFontSize);
+    syncRangeFill(els.codeFontSize);
     syncControls();
   });
   els.terminalFontSize.addEventListener('input', () => {
     draft.terminal.fontSize = clamp(els.terminalFontSize.value, LIMITS.terminalFontSize);
-    syncControls();
-  });
-  els.terminalFont.addEventListener('change', () => {
-    const value = els.terminalFont.value;
-    if (value === 'windows-terminal') {
-      draft.terminal.fontMode = 'windows-terminal';
-      draft.terminal.fontSize = null;
-    } else {
-      draft.terminal.fontMode = 'custom';
-      draft.terminal.fontFace = value;
-    }
+    syncRangeFill(els.terminalFontSize);
     syncControls();
   });
 
@@ -575,6 +835,7 @@ function bindControls() {
   });
   els.iconContrast.addEventListener('input', () => {
     draft.iconContrast = Math.min(5.5, Math.max(1.4, Math.round(Number(els.iconContrast.value) * 10) / 10));
+    syncRangeFill(els.iconContrast);
     syncControls();
     iconPreviewHandler?.(draft.iconTheme, draft.iconContrast);
   });
@@ -611,6 +872,8 @@ function bindControls() {
   }
 
   els.apply?.addEventListener('click', async () => {
+    if (els.apply.disabled || !draftHasChanges()) return;
+    closeAllCustomSelects();
     const saved = saveSettings(draft);
     applyAppearance();
     applyHandler?.(saved);
@@ -626,24 +889,45 @@ function bindControls() {
   document.addEventListener('keydown', (event) => {
     if (!openFlag) return;
     if (event.key === 'Escape') {
+      const openSelect = document.querySelector('.custom-select.open');
+      if (openSelect) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeAllCustomSelects();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       closeSettings(false);
     }
   }, true);
+
+  window.addEventListener('resize', () => {
+    if (!openFlag) return;
+    requestAnimationFrame(updateAllSegThumbs);
+  });
+}
+
+function draftHasChanges() {
+  return draft ? !settingsEqual(draft, getSettings()) : false;
 }
 
 export function openSettings() {
   if (!els.overlay) return;
+  lastPreviewKey = '';
   draft = clone(getSettings());
   openFlag = true;
   syncControls();
   els.overlay.classList.remove('hidden');
-  requestAnimationFrame(() => els.uiFont?.focus());
+  requestAnimationFrame(() => {
+    updateAllSegThumbs();
+    selects.uiFont?.trigger?.focus();
+  });
 }
 
 export function closeSettings(applied) {
   openFlag = false;
+  closeAllCustomSelects();
   els.overlay?.classList.add('hidden');
   if (!applied) {
     draft = null;

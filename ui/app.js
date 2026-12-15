@@ -8,6 +8,7 @@ import './monaco-environment.js';
 import { createCodeEditor, preloadEditorFont, refreshMonacoAppearance, setDiagReporter } from './monaco-setup.js';
 import { renderFileDiff2Html, renderFileDiffBody } from './diff2html-view.js';
 import { hydrateIcons, icon, iconEl } from './icons.js';
+import { bounceCubeLoader, loadingInline } from './loader.js';
 import { dirIconEl, fileIconEl, setIconContrast, setIconSet } from './file-icons.js';
 import { renderMarkdown, isMarkdownLink, resolveRelative } from './markdown-view.js';
 import { createTerminalManager } from './terminal-ui.js';
@@ -1331,10 +1332,7 @@ async function openHistoryForRepo(repoRoot) {
   el.historyFiles.replaceChildren();
   el.historyPatch.textContent = '';
   el.historyList.replaceChildren();
-  const loading = document.createElement('div');
-  loading.className = 'hint';
-  loading.textContent = '正在加载提交历史…';
-  el.historyList.append(loading);
+  el.historyList.append(loadingInline('正在加载提交历史…', { className: 'loading-inline--stretch hint' }));
   try {
     const data = await callTool('git_log', { repoRoot, limit: 80 });
     state.historyCommits = data.commits ?? [];
@@ -1353,8 +1351,8 @@ async function openHistoryForRepo(repoRoot) {
 }
 
 function setHistoryRepoSelectOpen(open) {
-  if (!el.historyRepoSelectList) return;
-  el.historyRepoSelectList.classList.toggle('open', open);
+  if (!el.historyRepoSelectWrap) return;
+  el.historyRepoSelectWrap.classList.toggle('open', open);
   el.historyRepoSelectBtn?.setAttribute('aria-expanded', String(open));
 }
 
@@ -1374,19 +1372,19 @@ function renderHistoryRepoSelectOptions() {
   const repos = state.historyRepos?.length ? state.historyRepos : collectHistoryRepos();
   for (const repo of repos) {
     const selected = pathEquals(repo.repoRoot, state.historyRepo);
-    const row = document.createElement('div');
-    row.className = 'select-option';
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'custom-select-option';
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', String(selected));
     row.dataset.repoRoot = repo.repoRoot;
     row.title = repo.repoRoot;
 
     const name = document.createElement('span');
-    name.className = 'opt-name';
+    name.className = 'custom-select-option-label';
     name.textContent = repo.label;
 
-    if (selected) row.append(iconEl('check', 'ic-sm'));
-    row.append(name);
+    row.append(name, iconEl('check', 'custom-select-check'));
     list.append(row);
   }
 }
@@ -1502,10 +1500,7 @@ async function selectHistoryCommit(hash) {
   startAction('正在读取提交详情…');
   el.historyFiles.replaceChildren();
   el.historyPatch.textContent = '';
-  const loading = document.createElement('div');
-  loading.className = 'hint';
-  loading.textContent = '正在加载提交详情…';
-  el.historyFiles.append(loading);
+  el.historyFiles.append(loadingInline('正在加载提交详情…', { className: 'loading-inline--stretch hint' }));
   try {
     const info = await callTool('git_show', { repoRoot: state.historyRepo, commit: hash });
     const short = (info.hash || hash).slice(0, 7);
@@ -1573,8 +1568,12 @@ function pathJoinRepo(repoRoot, rel) {
 
 async function populateBranchMenu(list, repoRoot, currentBranch) {
   const loading = document.createElement('div');
-  loading.className = 'select-option scm-branch-option';
-  loading.textContent = '加载中…';
+  loading.className = 'select-option scm-branch-option loading-inline';
+  loading.setAttribute('role', 'status');
+  loading.append(bounceCubeLoader({ small: true }));
+  const loadingText = document.createElement('span');
+  loadingText.textContent = '加载中…';
+  loading.append(loadingText);
   list.replaceChildren(loading);
   try {
     const data = await callTool('git_branches', { repoRoot });
@@ -1979,40 +1978,41 @@ function syncProjectSelectLabel() {
 
 function renderProjectOptions() {
   const list = el.projectSelectList;
-  const wasOpen = list.classList.contains('open');
+  const wasOpen = el.projectSelectWrap.classList.contains('open');
   list.replaceChildren();
   if (!state.groups.length) {
     const empty = document.createElement('div');
-    empty.className = 'select-option';
+    empty.className = 'custom-select-option is-empty';
+    empty.setAttribute('role', 'option');
     empty.textContent = '无项目';
     list.append(empty);
     return;
-  }  for (const g of state.groups) {
+  }
+  for (const g of state.groups) {
     const count = projectDirtyCount(g);
-    const row = document.createElement('div');
-    row.className = 'select-option';
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'custom-select-option';
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', String(g.id === state.selectedProjectId));
     row.dataset.projectId = g.id;
 
     const name = document.createElement('span');
-    name.className = 'opt-name';
+    name.className = 'custom-select-option-label';
     name.textContent = g.name;
 
     const num = document.createElement('span');
     num.className = 'badge err';
     setCountText(num, count);
 
-    if (g.id === state.selectedProjectId) row.append(iconEl('check', 'ic-sm'));
-
-    row.append(name, num);
+    row.append(name, num, iconEl('check', 'custom-select-check'));
     list.append(row);
   }
-  list.classList.toggle('open', wasOpen);
+  if (wasOpen) el.projectSelectWrap.classList.add('open');
 }
 
 function setProjectSelectOpen(open) {
-  el.projectSelectList.classList.toggle('open', open);
+  el.projectSelectWrap.classList.toggle('open', open);
   el.projectSelectBtn.setAttribute('aria-expanded', String(open));
 }
 
@@ -3943,11 +3943,8 @@ function renderQuickOpen() {
     empty.className = 'quick-open-empty';
     const { text, busy } = searchEmptyMessage();
     if (busy) {
-      const spinner = document.createElement('span');
-      spinner.className = 'quick-open-spinner';
-      spinner.setAttribute('aria-hidden', 'true');
       empty.setAttribute('role', 'status');
-      empty.append(spinner);
+      empty.append(bounceCubeLoader({ small: true }));
     }
     empty.append(text);
     el.quickOpenList.append(empty);
@@ -3963,10 +3960,7 @@ function renderQuickOpen() {
     more.type = 'button';
     more.className = 'quick-open-more';
     if (state.codeBusy) {
-      const spinner = document.createElement('span');
-      spinner.className = 'quick-open-spinner';
-      spinner.setAttribute('aria-hidden', 'true');
-      more.append(spinner, '正在加载');
+      more.append(bounceCubeLoader({ small: true }), '正在加载');
     } else {
       more.textContent = '加载更多结果';
     }
@@ -4357,14 +4351,14 @@ document.addEventListener('keyup', (event) => {
 
 el.projectSelectBtn.addEventListener('click', () => {
   if (el.projectSelectBtn.disabled) return;
-  const open = !el.projectSelectList.classList.contains('open');
+  const open = !el.projectSelectWrap.classList.contains('open');
   // 每次展开都按当前 git 数据重绘，红色数字始终是最新的。
   if (open) renderProjectOptions();
   setProjectSelectOpen(open);
 });
 
 el.projectSelectList.addEventListener('click', (event) => {
-  const row = event.target.closest('.select-option');
+  const row = event.target.closest('.custom-select-option');
   if (!row?.dataset.projectId) return;
   void onProjectSelectChange(row.dataset.projectId);
 });
@@ -4378,20 +4372,20 @@ el.projectSelectWrap.addEventListener('keydown', (event) => {
 
 /* 点击外部收起下拉。 */
 document.addEventListener('mousedown', (event) => {
-  if (!el.projectSelectList.classList.contains('open')) return;
+  if (!el.projectSelectWrap.classList.contains('open')) return;
   if (el.projectSelectWrap.contains(event.target)) return;
   setProjectSelectOpen(false);
 });
 
 el.historyRepoSelectBtn?.addEventListener('click', () => {
   if (el.historyRepoSelectBtn.disabled) return;
-  const open = !el.historyRepoSelectList?.classList.contains('open');
+  const open = !el.historyRepoSelectWrap?.classList.contains('open');
   if (open) renderHistoryRepoSelectOptions();
   setHistoryRepoSelectOpen(open);
 });
 
 el.historyRepoSelectList?.addEventListener('click', (event) => {
-  const row = event.target.closest('.select-option');
+  const row = event.target.closest('.custom-select-option');
   if (!row?.dataset.repoRoot) return;
   const next = row.dataset.repoRoot;
   setHistoryRepoSelectOpen(false);
@@ -4407,7 +4401,7 @@ el.historyRepoSelectWrap?.addEventListener('keydown', (event) => {
 });
 
 document.addEventListener('mousedown', (event) => {
-  if (!el.historyRepoSelectList?.classList.contains('open')) return;
+  if (!el.historyRepoSelectWrap?.classList.contains('open')) return;
   if (el.historyRepoSelectWrap?.contains(event.target)) return;
   setHistoryRepoSelectOpen(false);
 });

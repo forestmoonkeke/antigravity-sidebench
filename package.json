@@ -1,6 +1,6 @@
 {
   "name": "antigravity-sidebench",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Files, Git and a terminal for every Antigravity project — right in the side panel.",
   "license": "MIT",
@@ -29,6 +29,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
+    "install-plugin": "node scripts/install-plugin.mjs",
     "pack": "node scripts/pack-plugin.mjs",
     "changelog": "node scripts/changelog.mjs sync",
     "setup": "npm install && npm run build",

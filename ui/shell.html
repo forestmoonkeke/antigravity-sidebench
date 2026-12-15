@@ -138,6 +138,86 @@
 
   .hidden { display: none !important; }
 
+  /* ---------------------------------------------------------- bounce loader */
+  .bounce-cube-loader {
+    position: relative;
+    flex: none;
+    width: 50px;
+    height: 50px;
+    perspective: 200px;
+  }
+  .bounce-cube-loader::before,
+  .bounce-cube-loader::after {
+    position: absolute;
+    top: 50%;
+    width: 20px;
+    height: 20px;
+    margin-top: -10px;
+    content: "";
+    animation: bounce-cube-loader 0.5s infinite alternate;
+    background: transparent;
+  }
+  .bounce-cube-loader::before { left: 0; }
+  .bounce-cube-loader::after {
+    right: 0;
+    animation-delay: 0.15s;
+  }
+  @keyframes bounce-cube-loader {
+    0% {
+      transform: scale(1) translateY(0) rotateX(0);
+      box-shadow: 0 0 transparent;
+    }
+    to {
+      transform: scale(1.2) translateY(-25px) rotateX(45deg);
+      background: var(--fg);
+      box-shadow: 0 25px 40px color-mix(in srgb, var(--fg) 55%, transparent);
+    }
+  }
+  .bounce-cube-loader--sm {
+    width: 36px;
+    height: 28px;
+    perspective: 120px;
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .bounce-cube-loader--sm::before,
+  .bounce-cube-loader--sm::after {
+    width: 12px;
+    height: 12px;
+    margin-top: -6px;
+    animation-name: bounce-cube-loader-sm;
+  }
+  @keyframes bounce-cube-loader-sm {
+    0% {
+      transform: scale(1) translateY(0) rotateX(0);
+      box-shadow: 0 0 transparent;
+    }
+    to {
+      transform: scale(1.2) translateY(-16px) rotateX(45deg);
+      background: var(--fg);
+      box-shadow: 0 16px 28px color-mix(in srgb, var(--fg) 55%, transparent);
+    }
+  }
+  .loading-inline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    padding: var(--space-md) var(--space-sm);
+    color: var(--fg-mute);
+    font-size: var(--fs-sm);
+    text-align: center;
+  }
+  .loading-inline--stretch {
+    width: 100%;
+    min-height: 120px;
+  }
+  .folder-empty.loading-inline {
+    flex-direction: column;
+    min-height: 160px;
+    margin: 0;
+  }
+
   /* --------------------------------------------------------------- icons */
   .ic {
     width: 14px;
@@ -1143,29 +1223,25 @@
   #empty {
     flex: 1;
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: var(--space-xs);
+    min-height: 0;
     padding: var(--space-lg);
+  }
+  #empty .empty-brand-title {
+    margin: 0;
+    max-width: min(92vw, 40rem);
+    font-family: var(--font);
+    font-size: clamp(1.85rem, 5.5vw, 3.35rem);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -0.035em;
+    line-height: 1.12;
     text-align: center;
-    color: var(--fg-mute);
+    color: var(--fg);
+    opacity: 0.2;
+    user-select: none;
+    pointer-events: none;
   }
-  .empty-glyph {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    margin-bottom: var(--space-2xs);
-    border-radius: 50%;
-    background: var(--accent-soft);
-    color: var(--ring);
-  }
-  .empty-glyph .ic { width: 20px; height: 20px; }
-  .empty-title { color: var(--fg); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
-  .empty-hint { font-size: var(--fs-sm); }
-  .empty-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-xs); margin-top: var(--space-xs); }
-  .key-hint { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--fg-soft); font-size: var(--fs-xs); }
   kbd {
     display: inline-block;
     min-width: 18px;
@@ -1443,10 +1519,7 @@
     background: color-mix(in srgb, var(--bg) 88%, transparent);
     backdrop-filter: blur(2px);
   }
-  .loading-overlay .boot-mark { width: 56px; height: 56px; }
-  .loading-overlay .boot-mark .ic { width: 30px; height: 30px; }
-  .loading-overlay .boot-label { color: var(--fg); font-size: var(--fs-lg); font-weight: var(--fw-medium); }
-  .loading-overlay .boot-bar { width: 180px; height: 4px; }
+  .loading-overlay .app-load-label { color: var(--fg); font-size: var(--fs-lg); font-weight: var(--fw-medium); }
 
   /* --------------------------------------------------- toast and dialog */
   .toast {
@@ -1499,164 +1572,763 @@
   html[data-density="comfortable"] .tree-row { height: var(--row-h); }
 
   /* -------------------------------------------------------------- settings */
-  .settings-overlay { z-index: 280; }
+  @keyframes preview-pulse {
+    0% {
+      background-color: color-mix(in srgb, var(--ring) 16%, transparent);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--ring) 20%, transparent);
+    }
+    100% {
+      background-color: transparent;
+      box-shadow: 0 0 0 8px transparent;
+    }
+  }
+  .settings-overlay {
+    z-index: 280;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
   .settings-dialog {
     display: flex;
     flex-direction: column;
-    width: min(470px, 100%);
-    max-height: min(86vh, 760px);
+    width: min(720px, 100%);
+    max-height: min(90vh, 820px);
     padding: 0;
     overflow: hidden;
+    border-radius: 14px;
+    box-shadow: var(--shadow-dialog), 0 24px 60px color-mix(in srgb, var(--fg) 12%, transparent);
   }
   .settings-head {
     flex: none;
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
-    padding: var(--space-sm) var(--space-md);
+    gap: 12px;
+    padding: 14px 20px;
     border-bottom: 1px solid var(--line-soft);
+    background: var(--bg);
   }
-  .settings-head .ic { width: 16px; height: 16px; flex: none; color: var(--fg-soft); }
-  .settings-head-titles { flex: 1; min-width: 0; }
-  .settings-title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: 1.35; }
-  .settings-sub { color: var(--fg-mute); font-size: var(--fs-xs); }
-
-  .settings-preview {
+  .settings-head-mark {
     flex: none;
-    padding: var(--space-sm) var(--space-md);
-    border-bottom: 1px solid var(--line-soft);
-    background: var(--bg-sunken);
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--ring);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 18%, transparent);
   }
-  .settings-preview-label {
-    margin-bottom: var(--space-2xs);
-    color: var(--fg-mute);
+  .settings-head-mark .ic { width: 17px; height: 17px; }
+  .settings-head-titles { flex: 1; min-width: 0; }
+  .settings-title {
+    font-size: calc(var(--fs-lg) + 3px);
+    font-weight: var(--fw-semibold);
+    line-height: 1.3;
+    color: var(--fg);
+    letter-spacing: -.01em;
+  }
+  .settings-sub { margin-top: 3px; color: var(--fg-mute); font-size: var(--fs-xs); line-height: 1.45; }
+  .settings-close { width: 30px; height: 30px; border-radius: 8px; }
+
+  .settings-card--preview .settings-preview-body {
+    padding: 8px 14px 12px;
+  }
+  .settings-preview-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .settings-preview-row + .settings-preview-row {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .settings-preview-tag {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid color-mix(in srgb, var(--ring) 20%, var(--line-soft));
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--ring) 8%, var(--bg));
+    color: var(--ring);
     font-size: var(--fs-xs);
-    letter-spacing: .06em;
+    font-weight: var(--fw-medium);
+    line-height: 1.4;
+    white-space: nowrap;
   }
-  .settings-preview .settings-preview-text { margin: 0 0 var(--space-2xs); color: var(--fg); line-height: 1.55; }
+  .settings-preview-tag.mono {
+    border-color: var(--line-soft);
+    background: var(--bg-sunken);
+    color: var(--fg-mute);
+  }
+  .settings-preview-text {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    color: var(--fg);
+    font-size: var(--fs-sm);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
   .settings-preview-code {
-    display: block;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
     overflow: hidden;
     color: var(--fg-soft);
+    font-size: var(--fs-sm);
     white-space: nowrap;
     text-overflow: ellipsis;
+    line-height: 1.55;
+  }
+  .settings-preview-text.preview-pulse,
+  .settings-preview-code.preview-pulse {
+    animation: preview-pulse 440ms var(--ease-out);
   }
 
   .settings-body {
     flex: 1 1 auto;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     overflow-y: auto;
-    padding: var(--space-sm) var(--space-md) var(--space-md);
+    overscroll-behavior: contain;
+    padding: 12px 16px 16px;
+    background: var(--bg-sunken);
   }
-  .settings-group + .settings-group {
-    margin-top: var(--space-sm);
-    padding-top: var(--space-sm);
-    border-top: 1px solid var(--line-soft);
+  .settings-card {
+    flex: none;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 5%, transparent), 0 4px 12px color-mix(in srgb, var(--fg) 3.5%, transparent);
   }
-  .settings-group-title {
-    margin-bottom: var(--space-2xs);
-    color: var(--fg-mute);
-    font-size: var(--fs-xs);
+  .settings-card-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--fg) 2.5%, var(--bg)), var(--bg));
+  }
+  .settings-card-badge {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    color: var(--ring);
+  }
+  .settings-card-badge .ic { width: 14px; height: 14px; }
+  .settings-card-title {
+    margin: 0;
+    color: var(--fg);
+    font-size: var(--fs-md);
     font-weight: var(--fw-semibold);
-    letter-spacing: .06em;
+    line-height: 1.35;
   }
-  .setting-row { display: flex; align-items: center; gap: var(--space-xs); min-height: 32px; }
-  .setting-row + .setting-row { margin-top: var(--space-2xs); }
-  .setting-label { flex: 0 1 104px; min-width: 88px; color: var(--fg-soft); }
+  .settings-card-body { padding: 4px 0; }
+
+  .setting-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 38px;
+    margin: 0 6px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    transition: background-color 140ms var(--ease-out);
+  }
+  .setting-row:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
+  .setting-row + .setting-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 8px;
+    right: 8px;
+    height: 1px;
+    background: var(--line-soft);
+    pointer-events: none;
+  }
+  .setting-label {
+    flex: 0 0 108px;
+    min-width: 0;
+    color: var(--fg-soft);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-normal);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
   .setting-control {
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2xs);
+    justify-content: flex-start;
+    gap: 8px;
   }
-  .setting-control select { flex: 1 1 auto; min-width: 0; max-width: 210px; }
   .setting-value {
     flex: none;
-    width: 44px;
-    color: var(--fg-soft);
-    font-size: var(--fs-sm);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
-  .setting-control input[type="range"] {
-    flex: 1 1 auto;
-    min-width: 72px;
-    max-width: 168px;
-    margin: 0;
-    accent-color: var(--ring);
-  }
-  .setting-reset {
-    flex: none;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--fg-mute);
-    opacity: .6;
-  }
-  .setting-reset:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); opacity: 1; }
-  .setting-reset[disabled] { opacity: .22; cursor: default; }
-  .setting-reset .ic { width: 12px; height: 12px; }
-
-  .seg { display: inline-flex; flex: none; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); }
-  .seg button {
-    height: 26px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--fg-soft);
-    font-size: var(--fs-sm);
-  }
-  .seg button + button { border-left: 1px solid var(--line-soft); }
-  .seg button:hover:not(:disabled) { background: var(--bg-hover); }
-  .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); font-weight: var(--fw-medium); }
-  .seg.seg-compact button { padding: 0 7px; }
-
-  .switch {
-    position: relative;
-    flex: none;
-    width: 32px;
-    height: 18px;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--bg-active);
-    transition: background var(--ease), border-color var(--ease);
-  }
-  .switch::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--fg-mute);
-    transition: transform var(--ease), background var(--ease);
-  }
-  .switch[aria-pressed="true"] { border-color: var(--ring); background: var(--ring); }
-  .switch[aria-pressed="true"]::after { background: var(--accent-fg); transform: translateX(14px); }
-
-  .settings-version {
-    margin-right: auto;
+    min-width: 92px;
+    padding-right: 2px;
     color: var(--fg-mute);
     font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-align: right;
+    line-height: 1.4;
   }
+  .setting-reset {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg-soft);
+    opacity: .82;
+    transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out), transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .setting-reset:hover:not(:disabled) {
+    background: var(--bg-active);
+    color: var(--ring);
+    opacity: 1;
+  }
+  .setting-reset:active:not(:disabled) { transform: scale(.9) rotate(-18deg); }
+  .setting-reset[disabled] { opacity: .2; cursor: default; }
+  .setting-reset .ic { width: 13px; height: 13px; }
+
+  /* Custom select (settings + topbar) */
+  .custom-select { position: relative; }
+  .settings-overlay .custom-select { flex: 1 1 auto; min-width: 0; }
+  .select-wrap.custom-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: min(420px, 40vw);
+  }
+  .history-repo-select.custom-select {
+    flex: 1 1 300px;
+    min-width: 160px;
+    max-width: min(520px, 52vw);
+  }
+  .custom-select-trigger {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: auto;
+    min-height: 34px;
+    padding: 7px 10px 7px 12px;
+    justify-content: space-between;
+    gap: 8px;
+    border: 1px solid var(--line-soft);
+    border-radius: 9px;
+    background: var(--bg);
+    color: var(--fg);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-normal);
+    line-height: 1.5;
+    text-align: left;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 4%, transparent);
+    transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  }
+  .custom-select-trigger:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ring) 35%, var(--line));
+    background: var(--bg);
+  }
+  .custom-select-trigger[aria-expanded="true"],
+  .custom-select.open .custom-select-trigger {
+    border-color: color-mix(in srgb, var(--ring) 55%, var(--line));
+    background: var(--bg);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, #fff 65%, transparent),
+      0 0 0 3px var(--accent-soft);
+  }
+  .custom-select-trigger:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .custom-select-value {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.5;
+  }
+  .custom-select-chevron {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    color: var(--fg-mute);
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    transition: transform 180ms var(--ease-out), color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  }
+  .custom-select-chevron .ic { width: 14px; height: 14px; }
+  .custom-select.open .custom-select-chevron {
+    transform: rotate(180deg);
+    color: var(--ring);
+    background: var(--accent-soft);
+  }
+  .custom-select-menu {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 5px);
+    left: 0;
+    right: 0;
+    min-width: 100%;
+    max-height: 240px;
+    overflow-y: auto;
+    padding: 5px;
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--fg) 4%, transparent),
+      0 12px 32px color-mix(in srgb, var(--fg) 14%, transparent);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-4px);
+    transform-origin: top center;
+    transition: opacity 140ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s linear 160ms;
+  }
+  .custom-select.open .custom-select-menu {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+    transition: opacity 140ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s linear 0s;
+  }
+  .custom-select.is-up .custom-select-menu {
+    top: auto;
+    bottom: calc(100% + 5px);
+    transform-origin: bottom center;
+    transform: translateY(4px);
+  }
+  .custom-select.is-up.open .custom-select-menu { transform: translateY(0); }
+  .custom-select-option {
+    display: flex;
+    width: 100%;
+    height: auto;
+    min-height: 36px;
+    padding: 8px 10px 8px 11px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg);
+    font-size: var(--fs-md);
+    line-height: 1.5;
+    text-align: left;
+    cursor: pointer;
+    overflow: visible;
+    transition: background-color 100ms var(--ease-out), color 100ms var(--ease-out), box-shadow 100ms var(--ease-out);
+  }
+  .custom-select-option[aria-selected="true"]:not(:hover):not(.is-active) {
+    background: color-mix(in srgb, var(--ring) 10%, var(--bg));
+    color: var(--fg);
+    font-weight: var(--fw-medium);
+  }
+  .custom-select-option:hover:not(:disabled),
+  .custom-select-option.is-active {
+    background: color-mix(in srgb, var(--ring) 16%, var(--bg-hover));
+    border-color: transparent;
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 22%, transparent);
+  }
+  .custom-select-option[aria-selected="true"]:hover:not(:disabled),
+  .custom-select-option[aria-selected="true"].is-active {
+    background: color-mix(in srgb, var(--ring) 20%, var(--bg-hover));
+    font-weight: var(--fw-medium);
+  }
+  .custom-select-option-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.5;
+  }
+  .custom-select-check {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--ring);
+    opacity: 0;
+    transform: scale(.85);
+    transition: opacity 120ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+  .custom-select-option[aria-selected="true"] .custom-select-check { opacity: 1; transform: scale(1); }
+  button.custom-select-option {
+    appearance: none;
+    font: inherit;
+    box-shadow: none;
+  }
+  .custom-select-trigger .select-count {
+    flex: none;
+    height: 18px;
+    min-width: 20px;
+    padding: 0 var(--space-sm);
+    border: 1px solid color-mix(in srgb, var(--err) 28%, transparent);
+    background: var(--err-soft);
+    color: var(--err);
+    font-size: var(--fs-xs);
+    line-height: 1.35;
+  }
+  .custom-select-leading {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    opacity: .78;
+  }
+  .custom-select-option .badge {
+    flex: none;
+    height: 18px;
+    min-width: 24px;
+    font-size: var(--fs-xs);
+    line-height: 1.35;
+    border: 1px solid color-mix(in srgb, var(--err) 22%, transparent);
+    background: var(--err-soft);
+    color: var(--err);
+  }
+  .custom-select-option.is-empty {
+    cursor: default;
+    color: var(--fg-mute);
+    font-weight: var(--fw-normal);
+    pointer-events: none;
+  }
+  .topbar .custom-select-menu {
+    max-height: min(60vh, 360px);
+    z-index: 50;
+  }
+  .history-repo-select .custom-select-menu {
+    width: max-content;
+    min-width: 100%;
+    max-width: min(520px, 92vw);
+    right: auto;
+  }
+  .history-repo-select .custom-select-value {
+    flex: 0 1 auto;
+    overflow: visible;
+    text-overflow: unset;
+  }
+
+  /* Segmented control */
+  .settings-overlay .seg {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 1 auto;
+    max-width: 100%;
+    padding: 4px;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: visible;
+    scrollbar-width: none;
+    border: 1px solid var(--line-soft);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--fg) 2.5%, var(--bg));
+    box-shadow: inset 0 1px 1px color-mix(in srgb, var(--fg) 3%, transparent);
+  }
+  .settings-overlay .seg::-webkit-scrollbar { display: none; }
+  .settings-overlay .seg-thumb {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 0;
+    width: 0;
+    border-radius: 8px;
+    background: var(--bg);
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--fg) 12%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--fg) 5%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 200ms var(--ease-out), width 200ms var(--ease-out), opacity 100ms var(--ease-out);
+  }
+  .settings-overlay .seg.has-thumb .seg-thumb { opacity: 1; }
+  .settings-overlay .seg button {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    height: auto;
+    min-height: 32px;
+    padding: 7px 11px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg-mute);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-normal);
+    line-height: 1.5;
+    white-space: nowrap;
+    transition: color 120ms var(--ease-out);
+  }
+  .settings-overlay .seg button:hover:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--fg);
+  }
+  .settings-overlay .seg button:active:not(:disabled) { background: transparent; }
+  .settings-overlay .seg:not(.has-thumb) button[aria-pressed="true"] {
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 12%, transparent);
+  }
+  .settings-overlay .seg.has-thumb button[aria-pressed="true"] { background: transparent; }
+  .settings-overlay .seg button[aria-pressed="true"] { color: var(--fg); font-weight: var(--fw-semibold); }
+  .settings-overlay .seg button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+  .settings-overlay .seg.seg-compact button { padding: 0 9px; }
+
+  /* Switch */
+  .settings-overlay .switch {
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg) 7%, var(--bg));
+    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--fg) 5%, transparent);
+    transition: background-color 160ms var(--ease-out);
+  }
+  .settings-overlay .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow:
+      0 1px 3px rgba(0, 0, 0, .2),
+      0 0 0 1px rgba(0, 0, 0, .05);
+    transition: transform 180ms cubic-bezier(0.34, 1.2, 0.64, 1);
+  }
+  .settings-overlay .switch:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fg) 9%, var(--bg));
+  }
+  .settings-overlay .switch[aria-pressed="true"] {
+    background: var(--ring);
+    box-shadow: inset 0 1px 2px color-mix(in srgb, #000 12%, transparent);
+  }
+  .settings-overlay .switch[aria-pressed="true"]::after { transform: translateX(18px); }
+  .settings-overlay .switch:focus-visible {
+    outline: none;
+    box-shadow:
+      inset 0 1px 3px color-mix(in srgb, var(--fg) 10%, transparent),
+      0 0 0 3px var(--accent-soft);
+  }
+  .settings-overlay .switch[aria-pressed="true"]:focus-visible {
+    box-shadow:
+      inset 0 1px 2px color-mix(in srgb, #000 12%, transparent),
+      0 0 0 3px var(--accent-soft);
+  }
+
+  /* Range slider */
+  .settings-overlay .setting-control input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1 1 auto;
+    min-width: 96px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    --fill: 50%;
+    --track: color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+  .settings-overlay .setting-control input[type="range"]::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--ring) 0%,
+      var(--ring) var(--fill),
+      var(--track) var(--fill),
+      var(--track) 100%
+    );
+    border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+  .settings-overlay .setting-control input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    margin-top: -7px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--ring);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--ring) 40%, var(--line)),
+      0 2px 6px color-mix(in srgb, var(--fg) 22%, transparent);
+    transition: transform 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+  }
+  .settings-overlay .setting-control input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.06);
+    box-shadow:
+      0 0 0 1px var(--ring),
+      0 3px 10px color-mix(in srgb, var(--ring) 28%, transparent);
+  }
+  .settings-overlay .setting-control input[type="range"]:active:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.02);
+  }
+  .settings-overlay .setting-control input[type="range"]:focus-visible { outline: none; }
+  .settings-overlay .setting-control input[type="range"]:focus-visible::-webkit-slider-thumb {
+    box-shadow:
+      0 0 0 3px var(--accent-soft),
+      0 0 0 1px var(--ring),
+      0 2px 6px color-mix(in srgb, var(--fg) 22%, transparent);
+  }
+  .settings-overlay .setting-control input[type="range"]:disabled { opacity: .4; cursor: default; }
+  .settings-overlay .setting-control input[type="range"]::-moz-range-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--track);
+    border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+  }
+  .settings-overlay .setting-control input[type="range"]::-moz-range-progress {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ring);
+  }
+  .settings-overlay .setting-control input[type="range"]::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--ring);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--fg) 22%, transparent);
+    transition: transform 140ms var(--ease-out);
+  }
+  .settings-overlay .setting-control input[type="range"]:hover:not(:disabled)::-moz-range-thumb { transform: scale(1.06); }
+  .settings-overlay .setting-control input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .settings-foot-start {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin-right: auto;
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+    color: var(--fg-mute);
+  }
+  .settings-meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .settings-meta-k {
+    color: var(--fg-mute);
+    font-weight: var(--fw-normal);
+  }
+  .settings-meta-v {
+    color: var(--fg-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-meta-sep {
+    color: var(--line);
+    user-select: none;
+  }
+  .settings-meta-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--fg-soft);
+    font-size: inherit;
+    text-decoration: none;
+    transition: color var(--ease);
+  }
+  .settings-meta-link:hover {
+    color: var(--ring);
+    background: transparent;
+    border-color: transparent;
+  }
+  .settings-meta-link:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+  .settings-meta-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    color: var(--fg-mute);
+  }
+  .settings-meta-link:hover .settings-meta-icon { color: var(--ring); }
+  .settings-meta-icon .ic { width: 13px; height: 13px; }
+  .settings-meta-item > .settings-meta-link .settings-meta-v {
+    color: var(--fg-soft);
+    text-decoration: none;
+  }
+  .settings-meta-item > .settings-meta-link:hover .settings-meta-v { color: var(--ring); }
+  .settings-meta-repo .settings-meta-k { flex: none; color: var(--fg-mute); }
   .settings-foot {
     flex: none;
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--space-xs);
-    padding: var(--space-sm) var(--space-md);
+    gap: 8px;
+    padding: 12px 20px;
     border-top: 1px solid var(--line-soft);
     background: var(--bg);
+  }
+  .settings-foot button {
+    height: 32px;
+    padding: 0 16px;
+    border-radius: var(--radius-md);
+  }
+  @media (max-width: 600px) {
+    .settings-head { padding: 12px 14px; }
+    .settings-body { padding: 10px 12px 14px; gap: 10px; }
+    .settings-foot { padding: 10px 14px; }
+    .settings-card-head { padding: 9px 12px; }
+    .settings-card-body { padding: 3px 0; }
+    .setting-row { gap: 8px; margin: 0 4px; padding: 4px 8px; }
+    .setting-label { flex-basis: 96px; }
+    .setting-value { min-width: 82px; }
+    .seg button { padding: 0 8px; }
+    .seg.seg-compact button { padding: 0 6px; }
+  }
+  @media (max-width: 460px) {
+    .setting-label { flex-basis: 86px; }
+    .setting-value { min-width: 74px; font-size: var(--fs-xs); }
+    .seg button { padding: 0 6px; font-size: var(--fs-xs); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-overlay *,
+    .settings-overlay *::before,
+    .settings-overlay *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 
   /* --------------------------------------------------- quick open (Ctrl+P) */
@@ -1823,9 +2495,12 @@
     text-overflow: ellipsis;
   }
   .quick-open-more {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
     width: 100%;
-    height: 34px;
+    min-height: 34px;
     margin-top: var(--space-2xs);
     border: 1px dashed var(--line);
     border-radius: var(--radius-sm);
@@ -1856,23 +2531,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: var(--space-xs);
+    gap: var(--space-sm);
     padding: var(--space-xl) var(--space-md);
     text-align: center;
     color: var(--fg-mute);
     font-size: var(--fs-sm);
-  }
-  .quick-open-spinner {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    border: 2px solid color-mix(in srgb, var(--fg) 16%, transparent);
-    border-top-color: var(--ring);
-    border-radius: 50%;
-    animation: quick-open-spin 700ms linear infinite;
-  }
-  @keyframes quick-open-spin {
-    to { transform: rotate(360deg); }
   }
   .qo-hit { color: var(--ring); font-weight: var(--fw-semibold); }
 
@@ -1890,34 +2553,10 @@
     transition: opacity 200ms ease, visibility 200ms;
   }
   body.boot-ready .boot-screen { opacity: 0; visibility: hidden; pointer-events: none; }
-  .boot-mark {
-    display: grid;
-    place-items: center;
-    width: 52px;
-    height: 52px;
-    border-radius: var(--radius-lg);
-    background: var(--accent-soft);
-    color: var(--ring);
-  }
-  .boot-mark .ic { width: 28px; height: 28px; }
-  .boot-label { color: var(--fg-soft); font-size: var(--fs-lg); }
-  .boot-bar { width: 168px; height: 4px; border-radius: 4px; background: var(--bg-active); overflow: hidden; }
-  .boot-bar::after {
-    content: "";
-    display: block;
-    width: 42%;
-    height: 100%;
-    border-radius: 4px;
-    background: var(--ring);
-    animation: boot-slide 1.1s ease-in-out infinite;
-  }
-  @keyframes boot-slide {
-    0% { transform: translateX(-100%); }
-    100% { transform: translateX(250%); }
-  }
+  .app-load-label { color: var(--fg-soft); font-size: var(--fs-lg); text-align: center; max-width: min(90vw, 360px); line-height: 1.45; }
 
   /* --------------------------------------------------------- scrollbars */
-  #tree, .history-list, .history-files, .history-patch, .diff-all-files, .select-list {
+  #tree, .history-list, .history-files, .history-patch, .diff-all-files, .select-list, .settings-body, .custom-select-menu {
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--fg) 26%, transparent) transparent;
   }
@@ -1926,13 +2565,17 @@
   .history-files::-webkit-scrollbar,
   .history-patch::-webkit-scrollbar,
   .diff-all-files::-webkit-scrollbar,
-  .select-list::-webkit-scrollbar { width: 8px; height: 8px; }
+  .select-list::-webkit-scrollbar,
+  .settings-body::-webkit-scrollbar,
+  .custom-select-menu::-webkit-scrollbar { width: 8px; height: 8px; }
   #tree::-webkit-scrollbar-thumb,
   .history-list::-webkit-scrollbar-thumb,
   .history-files::-webkit-scrollbar-thumb,
   .history-patch::-webkit-scrollbar-thumb,
   .diff-all-files::-webkit-scrollbar-thumb,
-  .select-list::-webkit-scrollbar-thumb {
+  .select-list::-webkit-scrollbar-thumb,
+  .settings-body::-webkit-scrollbar-thumb,
+  .custom-select-menu::-webkit-scrollbar-thumb {
     border: 2px solid transparent;
     border-radius: 8px;
     background: color-mix(in srgb, var(--fg) 26%, transparent);
@@ -1943,7 +2586,9 @@
   .history-files::-webkit-scrollbar-thumb:hover,
   .history-patch::-webkit-scrollbar-thumb:hover,
   .diff-all-files::-webkit-scrollbar-thumb:hover,
-  .select-list::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 42%, transparent); background-clip: padding-box; }
+  .select-list::-webkit-scrollbar-thumb:hover,
+  .settings-body::-webkit-scrollbar-thumb:hover,
+  .custom-select-menu::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 42%, transparent); background-clip: padding-box; }
 
   /* -------------------------------------------------------- app mode (top) */
   .app-mode {
@@ -2414,9 +3059,8 @@
 </head>
 <body>
 <div id="bootScreen" class="boot-screen" role="status" aria-live="polite" aria-busy="true">
-  <div class="boot-mark"><span class="ic-slot" data-icon="logo"></span></div>
-  <div class="boot-label">正在连接 antigravity-sidebench…</div>
-  <div class="boot-bar" aria-hidden="true"></div>
+  <div class="bounce-cube-loader" aria-hidden="true"></div>
+  <div class="app-load-label">正在连接 antigravity-sidebench…</div>
 </div>
 
 <div id="app" class="app">
@@ -2428,28 +3072,28 @@
   <div id="editorTopbar" class="topbar">
     <span class="brand" title="antigravity-sidebench"><span class="ic-slot" data-icon="logo"></span></span>
 
-    <div id="projectSelectWrap" class="select-wrap">
-      <button id="projectSelectBtn" type="button" class="select-trigger" role="combobox"
+    <div id="projectSelectWrap" class="select-wrap custom-select">
+      <button id="projectSelectBtn" type="button" class="custom-select-trigger" role="combobox"
               aria-haspopup="listbox" aria-expanded="false" aria-controls="projectSelectList"
               aria-label="项目"
               title="切换项目；数字为该项目待提交的改动数">
-        <span id="projectSelectLabel" class="select-label">加载中…</span>
+        <span id="projectSelectLabel" class="custom-select-value">加载中…</span>
         <span id="projectSelectCount" class="badge err select-count hidden"></span>
-        <span class="ic-slot select-chevron" data-icon="chevrons-up-down"></span>
+        <span class="custom-select-chevron"><span class="ic-slot" data-icon="chevron-down"></span></span>
       </button>
-      <div id="projectSelectList" class="select-list" role="listbox" aria-label="项目列表"></div>
+      <div id="projectSelectList" class="custom-select-menu" role="listbox" aria-label="项目列表"></div>
     </div>
 
-    <div id="historyRepoSelectWrap" class="select-wrap history-repo-select hidden">
-      <button id="historyRepoSelectBtn" type="button" class="select-trigger" role="combobox"
+    <div id="historyRepoSelectWrap" class="select-wrap history-repo-select custom-select hidden">
+      <button id="historyRepoSelectBtn" type="button" class="custom-select-trigger" role="combobox"
               aria-haspopup="listbox" aria-expanded="false" aria-controls="historyRepoSelectList"
               aria-label="Git 仓库"
               title="切换要查看提交历史的仓库">
-        <span class="ic-slot" data-icon="git-branch"></span>
-        <span id="historyRepoSelectLabel" class="select-label">仓库</span>
-        <span class="ic-slot select-chevron" data-icon="chevrons-up-down"></span>
+        <span class="ic-slot custom-select-leading" data-icon="git-branch"></span>
+        <span id="historyRepoSelectLabel" class="custom-select-value">仓库</span>
+        <span class="custom-select-chevron"><span class="ic-slot" data-icon="chevron-down"></span></span>
       </button>
-      <div id="historyRepoSelectList" class="select-list" role="listbox" aria-label="仓库列表"></div>
+      <div id="historyRepoSelectList" class="custom-select-menu" role="listbox" aria-label="仓库列表"></div>
     </div>
 
     <div class="topbar-actions">
@@ -2522,16 +3166,8 @@
 
       <div id="paneEditor" class="pane-view">
         <div id="fileTabsBar" class="file-tabs-bar hidden" role="tablist" aria-label="已打开的文件"></div>
-        <div id="empty" class="empty">
-          <div class="empty-glyph"><span class="ic-slot" data-icon="file-code"></span></div>
-          <span class="empty-title">从左侧选择一个文件</span>
-          <span class="empty-hint">打开后即可直接编辑并保存</span>
-          <div class="empty-keys">
-            <span class="key-hint"><kbd>Ctrl</kbd><kbd>S</kbd>保存</span>
-            <span class="key-hint"><kbd>Ctrl</kbd><kbd>/</kbd>注释</span>
-            <span class="key-hint"><kbd>Ctrl</kbd><kbd>Space</kbd>提示</span>
-            <span class="key-hint"><kbd>Ctrl</kbd><kbd>P</kbd>搜索文件</span>
-          </div>
+        <div id="empty" class="empty" role="status" aria-label="等待打开文件">
+          <p class="empty-brand-title" aria-hidden="true">antigravity-sidebench</p>
         </div>
         <div id="code" class="code hidden">
           <div id="editorMount" class="editor-mount" aria-label="文件内容"></div>
@@ -2686,201 +3322,265 @@
 </div>
 
 
-    <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-busy="true">
-    <div class="boot-mark"><span class="ic-slot" data-icon="logo"></span></div>
-    <div id="loadingLabel" class="boot-label">加载中…</div>
-    <div class="boot-bar" aria-hidden="true"></div>
+<div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-busy="true">
+    <div class="bounce-cube-loader" aria-hidden="true"></div>
+    <div id="loadingLabel" class="app-load-label">加载中…</div>
   </div>
   <div id="settingsOverlay" class="overlay settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="dialog settings-dialog">
       <div class="settings-head">
-        <span class="ic-slot" data-icon="settings"></span>
+        <span class="settings-head-mark"><span class="ic-slot" data-icon="settings"></span></span>
         <div class="settings-head-titles">
           <div id="settingsTitle" class="settings-title">设置</div>
           <div class="settings-sub">字体、主题与显示偏好</div>
         </div>
-        <button id="settingsClose" type="button" class="ghost icon-only" title="关闭" aria-label="关闭设置">
+        <button id="settingsClose" type="button" class="ghost icon-only settings-close" title="关闭" aria-label="关闭设置">
           <span class="ic-slot" data-icon="x"></span>
         </button>
       </div>
 
-      <div class="settings-preview">
-        <div class="settings-preview-label">预览</div>
-        <p id="settingsPreviewText" class="settings-preview-text">项目文件、Git 改动与终端，都在一个侧栏里完成。</p>
-        <code id="settingsPreviewCode" class="settings-preview-code">const total = items.reduce((sum, item) =&gt; sum + item.price, 0);</code>
-      </div>
-
       <div class="settings-body">
-        <section class="settings-group">
-          <div class="settings-group-title">字体</div>
-          <div class="setting-row">
-            <label class="setting-label" for="setUiFont">界面字体</label>
-            <div class="setting-control">
-              <select id="setUiFont">
-                <option value="google-sans-flex">Google Sans（推荐）</option>
-                <option value="follow-host">跟随 Antigravity</option>
-                <option value="segoe-ui">Segoe UI</option>
-                <option value="microsoft-yahei">微软雅黑</option>
-                <option value="system-sans">系统无衬线</option>
-              </select>
-              <button type="button" class="setting-reset" data-reset="uiFont" title="恢复默认" aria-label="界面字体恢复默认"></button>
-            </div>
+        <section class="settings-card settings-card--preview" aria-labelledby="settingsPreviewTitle">
+          <div class="settings-card-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="eye"></span></span>
+            <h3 id="settingsPreviewTitle" class="settings-card-title">预览</h3>
           </div>
-          <div class="setting-row">
-            <label class="setting-label" for="setCodeFont">代码字体</label>
-            <div class="setting-control">
-              <select id="setCodeFont">
-                <option value="google-sans-code">Google Sans Code（推荐）</option>
-                <option value="cascadia-mono">Cascadia Mono</option>
-                <option value="consolas">Consolas</option>
-                <option value="jetbrains-mono">JetBrains Mono</option>
-                <option value="follow-host">跟随 Antigravity</option>
-              </select>
-              <button type="button" class="setting-reset" data-reset="codeFont" title="恢复默认" aria-label="代码字体恢复默认"></button>
+          <div class="settings-card-body settings-preview-body">
+            <div class="settings-preview-row">
+              <span class="settings-preview-tag">界面</span>
+              <p id="settingsPreviewText" class="settings-preview-text">项目文件、Git 改动与终端，都在一个侧栏里完成。</p>
+            </div>
+            <div class="settings-preview-row">
+              <span class="settings-preview-tag mono">代码</span>
+              <code id="settingsPreviewCode" class="settings-preview-code">const total = items.reduce((sum, item) =&gt; sum + item.price, 0);</code>
             </div>
           </div>
         </section>
 
-        <section class="settings-group">
-          <div class="settings-group-title">字号</div>
-          <div class="setting-row">
-            <label class="setting-label" for="setUiFontSize">界面字号</label>
-            <div class="setting-control">
-              <input id="setUiFontSize" type="range" min="11" max="18" step="1" aria-describedby="setUiFontSizeValue" />
-              <span id="setUiFontSizeValue" class="setting-value">自动</span>
-              <button type="button" class="setting-reset" data-reset="uiFontSize" title="跟随 Antigravity" aria-label="界面字号恢复默认"></button>
-            </div>
+        <section class="settings-card" aria-labelledby="settingsCardFont">
+          <div class="settings-card-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="type"></span></span>
+            <h3 id="settingsCardFont" class="settings-card-title">字体</h3>
           </div>
-          <div class="setting-row">
-            <label class="setting-label" for="setCodeFontSize">代码字号</label>
-            <div class="setting-control">
-              <input id="setCodeFontSize" type="range" min="10" max="20" step="1" aria-describedby="setCodeFontSizeValue" />
-              <span id="setCodeFontSizeValue" class="setting-value">跟随界面</span>
-              <button type="button" class="setting-reset" data-reset="codeFontSize" title="跟随界面字号" aria-label="代码字号恢复默认"></button>
+          <div class="settings-card-body">
+            <div class="setting-row">
+              <span class="setting-label" id="setUiFontLabel">界面字体</span>
+              <div class="setting-control">
+                <div class="custom-select" id="setUiFont">
+                  <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="setUiFontMenu" aria-labelledby="setUiFontLabel">
+                    <span class="custom-select-value"></span>
+                    <span class="custom-select-chevron"><span class="ic-slot" data-icon="chevron-down"></span></span>
+                  </button>
+                  <div id="setUiFontMenu" class="custom-select-menu" role="listbox" aria-labelledby="setUiFontLabel"></div>
+                </div>
+                <button type="button" class="setting-reset" data-reset="uiFont" title="恢复默认" aria-label="界面字体恢复默认"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label" id="setCodeFontLabel">代码字体</span>
+              <div class="setting-control">
+                <div class="custom-select" id="setCodeFont">
+                  <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="setCodeFontMenu" aria-labelledby="setCodeFontLabel">
+                    <span class="custom-select-value"></span>
+                    <span class="custom-select-chevron"><span class="ic-slot" data-icon="chevron-down"></span></span>
+                  </button>
+                  <div id="setCodeFontMenu" class="custom-select-menu" role="listbox" aria-labelledby="setCodeFontLabel"></div>
+                </div>
+                <button type="button" class="setting-reset" data-reset="codeFont" title="恢复默认" aria-label="代码字体恢复默认"></button>
+              </div>
             </div>
           </div>
         </section>
 
-        <section class="settings-group">
-          <div class="settings-group-title">界面</div>
-          <div class="setting-row">
-            <span class="setting-label">界面密度</span>
-            <div class="setting-control">
-              <div id="setDensity" class="seg" role="group" aria-label="界面密度">
-                <button type="button" data-value="compact" aria-pressed="false">紧凑</button>
-                <button type="button" data-value="standard" aria-pressed="true">标准</button>
-                <button type="button" data-value="comfortable" aria-pressed="false">舒适</button>
-              </div>
-              <button type="button" class="setting-reset" data-reset="density" title="恢复默认" aria-label="界面密度恢复默认"></button>
-            </div>
+        <section class="settings-card" aria-labelledby="settingsCardSize">
+          <div class="settings-card-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="a-large-small"></span></span>
+            <h3 id="settingsCardSize" class="settings-card-title">字号</h3>
           </div>
-          <div class="setting-row">
-            <span class="setting-label">主题</span>
-            <div class="setting-control">
-              <div id="setTheme" class="seg" role="group" aria-label="主题">
-                <button type="button" data-value="follow" aria-pressed="true">跟随</button>
-                <button type="button" data-value="light" aria-pressed="false">浅色</button>
-                <button type="button" data-value="dark" aria-pressed="false">深色</button>
+          <div class="settings-card-body">
+            <div class="setting-row">
+              <label class="setting-label" for="setUiFontSize">界面字号</label>
+              <div class="setting-control">
+                <input id="setUiFontSize" type="range" min="11" max="18" step="1" aria-describedby="setUiFontSizeValue" />
+                <span id="setUiFontSizeValue" class="setting-value">自动</span>
+                <button type="button" class="setting-reset" data-reset="uiFontSize" title="跟随 Antigravity" aria-label="界面字号恢复默认"></button>
               </div>
-              <button type="button" class="setting-reset" data-reset="theme" title="跟随 Antigravity" aria-label="主题恢复默认"></button>
             </div>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">文件图标</span>
-            <div class="setting-control">
-              <div id="setIconTheme" class="seg seg-compact" role="group" aria-label="文件图标">
-                <button type="button" data-value="material" aria-pressed="true">Material</button>
-                <button type="button" data-value="vscode" aria-pressed="false">VS Code</button>
-                <button type="button" data-value="catppuccin" aria-pressed="false">Catppuccin</button>
-                <button type="button" data-value="tabler" aria-pressed="false">Tabler</button>
+            <div class="setting-row">
+              <label class="setting-label" for="setCodeFontSize">代码字号</label>
+              <div class="setting-control">
+                <input id="setCodeFontSize" type="range" min="10" max="20" step="1" aria-describedby="setCodeFontSizeValue" />
+                <span id="setCodeFontSizeValue" class="setting-value">跟随界面</span>
+                <button type="button" class="setting-reset" data-reset="codeFontSize" title="跟随界面字号" aria-label="代码字号恢复默认"></button>
               </div>
-              <button type="button" class="setting-reset" data-reset="iconTheme" title="恢复默认" aria-label="文件图标恢复默认"></button>
-            </div>
-          </div>
-          <div class="setting-row">
-            <label class="setting-label" for="setIconContrast" title="浅色界面下按此对比度压深彩色图标">浅色对比度</label>
-            <div class="setting-control">
-              <input id="setIconContrast" type="range" min="1.4" max="5.5" step="0.1" aria-describedby="setIconContrastValue" />
-              <span id="setIconContrastValue" class="setting-value">3.2:1</span>
-              <button type="button" class="setting-reset" data-reset="iconContrast" title="恢复默认" aria-label="浅色对比度恢复默认"></button>
             </div>
           </div>
         </section>
 
-        <section class="settings-group">
-          <div class="settings-group-title">编辑器</div>
-          <div class="setting-row">
-            <span class="setting-label">自动换行</span>
-            <div class="setting-control">
-              <button id="setWordWrap" type="button" class="switch" aria-pressed="false" aria-label="自动换行"></button>
-              <button type="button" class="setting-reset" data-reset="editor.wordWrap" title="恢复默认" aria-label="自动换行恢复默认"></button>
-            </div>
+        <section class="settings-card" aria-labelledby="settingsCardUi">
+          <div class="settings-card-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="layout-grid"></span></span>
+            <h3 id="settingsCardUi" class="settings-card-title">界面</h3>
           </div>
-          <div class="setting-row">
-            <span class="setting-label">显示小地图</span>
-            <div class="setting-control">
-              <button id="setMinimap" type="button" class="switch" aria-pressed="false" aria-label="显示小地图"></button>
-              <button type="button" class="setting-reset" data-reset="editor.minimap" title="恢复默认" aria-label="小地图恢复默认"></button>
-            </div>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">制表符宽度</span>
-            <div class="setting-control">
-              <div id="setTabSize" class="seg" role="group" aria-label="制表符宽度">
-                <button type="button" data-value="2" aria-pressed="true">2 空格</button>
-                <button type="button" data-value="4" aria-pressed="false">4 空格</button>
+          <div class="settings-card-body">
+            <div class="setting-row">
+              <span class="setting-label">界面密度</span>
+              <div class="setting-control">
+                <div id="setDensity" class="seg" role="group" aria-label="界面密度">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-value="compact" aria-pressed="false">紧凑</button>
+                  <button type="button" data-value="standard" aria-pressed="true">标准</button>
+                  <button type="button" data-value="comfortable" aria-pressed="false">舒适</button>
+                </div>
+                <button type="button" class="setting-reset" data-reset="density" title="恢复默认" aria-label="界面密度恢复默认"></button>
               </div>
-              <button type="button" class="setting-reset" data-reset="editor.tabSize" title="恢复默认" aria-label="制表符宽度恢复默认"></button>
             </div>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">字体连字</span>
-            <div class="setting-control">
-              <button id="setLigatures" type="button" class="switch" aria-pressed="false" aria-label="字体连字"></button>
-              <button type="button" class="setting-reset" data-reset="editor.ligatures" title="恢复默认" aria-label="字体连字恢复默认"></button>
+            <div class="setting-row">
+              <span class="setting-label">主题</span>
+              <div class="setting-control">
+                <div id="setTheme" class="seg" role="group" aria-label="主题">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-value="follow" aria-pressed="true">跟随</button>
+                  <button type="button" data-value="light" aria-pressed="false">浅色</button>
+                  <button type="button" data-value="dark" aria-pressed="false">深色</button>
+                </div>
+                <button type="button" class="setting-reset" data-reset="theme" title="跟随 Antigravity" aria-label="主题恢复默认"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">文件图标</span>
+              <div class="setting-control">
+                <div id="setIconTheme" class="seg seg-compact" role="group" aria-label="文件图标">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-value="material" aria-pressed="true">Material</button>
+                  <button type="button" data-value="vscode" aria-pressed="false">VS Code</button>
+                  <button type="button" data-value="catppuccin" aria-pressed="false">Catppuccin</button>
+                  <button type="button" data-value="tabler" aria-pressed="false">Tabler</button>
+                </div>
+                <button type="button" class="setting-reset" data-reset="iconTheme" title="恢复默认" aria-label="文件图标恢复默认"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="setIconContrast" title="浅色界面下按此对比度压深彩色图标">浅色对比度</label>
+              <div class="setting-control">
+                <input id="setIconContrast" type="range" min="1.4" max="5.5" step="0.1" aria-describedby="setIconContrastValue" />
+                <span id="setIconContrastValue" class="setting-value">3.2:1</span>
+                <button type="button" class="setting-reset" data-reset="iconContrast" title="恢复默认" aria-label="浅色对比度恢复默认"></button>
+              </div>
             </div>
           </div>
         </section>
 
-        <section class="settings-group">
-          <div class="settings-group-title">终端</div>
-          <div class="setting-row">
-            <span class="setting-label">终端主题</span>
-            <div class="setting-control">
-              <div id="setTerminalTheme" class="seg" role="group" aria-label="终端主题">
-                <button type="button" data-value="follow" aria-pressed="true">跟随界面</button>
-                <button type="button" data-value="light" aria-pressed="false">浅色</button>
-                <button type="button" data-value="dark" aria-pressed="false">深色</button>
+        <section class="settings-card" aria-labelledby="settingsCardEditor">
+          <div class="settings-card-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="square-code"></span></span>
+            <h3 id="settingsCardEditor" class="settings-card-title">编辑器</h3>
+          </div>
+          <div class="settings-card-body">
+            <div class="setting-row">
+              <span class="setting-label">自动换行</span>
+              <div class="setting-control">
+                <button id="setWordWrap" type="button" class="switch" aria-pressed="false" aria-label="自动换行"></button>
+                <button type="button" class="setting-reset" data-reset="editor.wordWrap" title="恢复默认" aria-label="自动换行恢复默认"></button>
               </div>
-              <button type="button" class="setting-reset" data-reset="terminal.theme" title="跟随界面" aria-label="终端主题恢复默认"></button>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">显示小地图</span>
+              <div class="setting-control">
+                <button id="setMinimap" type="button" class="switch" aria-pressed="false" aria-label="显示小地图"></button>
+                <button type="button" class="setting-reset" data-reset="editor.minimap" title="恢复默认" aria-label="小地图恢复默认"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">制表符宽度</span>
+              <div class="setting-control">
+                <div id="setTabSize" class="seg" role="group" aria-label="制表符宽度">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-value="2" aria-pressed="true">2 空格</button>
+                  <button type="button" data-value="4" aria-pressed="false">4 空格</button>
+                </div>
+                <button type="button" class="setting-reset" data-reset="editor.tabSize" title="恢复默认" aria-label="制表符宽度恢复默认"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">字体连字</span>
+              <div class="setting-control">
+                <button id="setLigatures" type="button" class="switch" aria-pressed="false" aria-label="字体连字"></button>
+                <button type="button" class="setting-reset" data-reset="editor.ligatures" title="恢复默认" aria-label="字体连字恢复默认"></button>
+              </div>
             </div>
           </div>
-          <div class="setting-row">
-            <label class="setting-label" for="setTerminalFont">终端字体</label>
-            <div class="setting-control">
-              <select id="setTerminalFont">
-                <option value="windows-terminal">跟随 Windows Terminal</option>
-                <option value="google-sans-code">Google Sans Code</option>
-                <option value="cascadia-mono">Cascadia Mono</option>
-                <option value="consolas">Consolas</option>
-                <option value="jetbrains-mono">JetBrains Mono</option>
-              </select>
-              <button type="button" class="setting-reset" data-reset="terminal.fontMode" title="跟随 Windows Terminal" aria-label="终端字体恢复默认"></button>
-            </div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settingsCardTerminal">
+          <div class="settings-card-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="terminal"></span></span>
+            <h3 id="settingsCardTerminal" class="settings-card-title">终端</h3>
           </div>
-          <div class="setting-row">
-            <label class="setting-label" for="setTerminalFontSize">终端字号</label>
-            <div class="setting-control">
-              <input id="setTerminalFontSize" type="range" min="9" max="24" step="1" aria-describedby="setTerminalFontSizeValue" />
-              <span id="setTerminalFontSizeValue" class="setting-value">跟随终端</span>
-              <button type="button" class="setting-reset" data-reset="terminal.fontSize" title="跟随 Windows Terminal" aria-label="终端字号恢复默认"></button>
+          <div class="settings-card-body">
+            <div class="setting-row">
+              <span class="setting-label">终端主题</span>
+              <div class="setting-control">
+                <div id="setTerminalTheme" class="seg" role="group" aria-label="终端主题">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button type="button" data-value="follow" aria-pressed="true">跟随界面</button>
+                  <button type="button" data-value="light" aria-pressed="false">浅色</button>
+                  <button type="button" data-value="dark" aria-pressed="false">深色</button>
+                </div>
+                <button type="button" class="setting-reset" data-reset="terminal.theme" title="跟随界面" aria-label="终端主题恢复默认"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label" id="setTerminalFontLabel">终端字体</span>
+              <div class="setting-control">
+                <div class="custom-select" id="setTerminalFont">
+                  <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="setTerminalFontMenu" aria-labelledby="setTerminalFontLabel">
+                    <span class="custom-select-value"></span>
+                    <span class="custom-select-chevron"><span class="ic-slot" data-icon="chevron-down"></span></span>
+                  </button>
+                  <div id="setTerminalFontMenu" class="custom-select-menu" role="listbox" aria-labelledby="setTerminalFontLabel"></div>
+                </div>
+                <button type="button" class="setting-reset" data-reset="terminal.fontMode" title="跟随 Windows Terminal" aria-label="终端字体恢复默认"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="setTerminalFontSize">终端字号</label>
+              <div class="setting-control">
+                <input id="setTerminalFontSize" type="range" min="9" max="24" step="1" aria-describedby="setTerminalFontSizeValue" />
+                <span id="setTerminalFontSizeValue" class="setting-value">跟随终端</span>
+                <button type="button" class="setting-reset" data-reset="terminal.fontSize" title="跟随 Windows Terminal" aria-label="终端字号恢复默认"></button>
+              </div>
             </div>
           </div>
         </section>
       </div>
 
       <div class="settings-foot">
-        <span class="settings-version" title="面板构建版本">v<!-- PLUGIN_VERSION --></span>
+        <div class="settings-foot-start" aria-label="扩展信息">
+          <span class="settings-meta-item">
+            <span class="settings-meta-k">作者</span>
+            <a class="settings-meta-link" href="https://github.com/forestmoonkeke" target="_blank" rel="noopener noreferrer" title="在 GitHub 打开作者主页">
+              <span class="settings-meta-v">forestmoonkeke</span>
+            </a>
+          </span>
+          <span class="settings-meta-sep" aria-hidden="true">·</span>
+          <span class="settings-meta-item">
+            <span class="settings-meta-k">版本</span>
+            <span class="settings-meta-v">v<!-- PLUGIN_VERSION --></span>
+          </span>
+          <span class="settings-meta-sep" aria-hidden="true">·</span>
+          <a
+            class="settings-meta-link settings-meta-repo"
+            href="https://github.com/forestmoonkeke/antigravity-sidebench"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="在 GitHub 打开仓库"
+          >
+            <span class="settings-meta-icon"><span class="ic-slot" data-icon="github"></span></span>
+            <span class="settings-meta-k">仓库</span>
+            <span class="settings-meta-path">forestmoonkeke/antigravity-sidebench</span>
+          </a>
+        </div>
         <button id="settingsCancel" type="button" class="ghost">取消</button>
         <button id="settingsApply" type="button" class="primary">应用</button>
       </div>

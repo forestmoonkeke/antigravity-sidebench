@@ -49,12 +49,12 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ### 方式一：安装包（推荐）
 
-1. 下载 [antigravity-sidebench-0.1.4-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.4/antigravity-sidebench-0.1.4-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
+1. 下载 [antigravity-sidebench-0.1.5-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.5/antigravity-sidebench-0.1.5-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
 2. 解压到 Antigravity 插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层）：
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.4-plugin.zip" .
+   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.5-plugin.zip" .
    cd antigravity-sidebench
    npm install --omit=dev
    ```
@@ -87,7 +87,21 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 3. 启动 MCP 服务器 `antigravity-sidebench_editor`（前缀来自插件目录名）。
 4. 在侧栏打开面板，或让 Agent 调用 `open_editor`。
 
-改过 UI 或服务端代码后，重新执行 `npm run build` 并重启 MCP 服务。
+在仓库任意目录开发时，改完代码一条命令构建并同步到已安装的插件目录（默认 `%USERPROFILE%\.gemini\config\plugins\antigravity-sidebench`）：
+
+```powershell
+cd D:\path\to\antigravity-sidebench
+npm run install-plugin
+```
+
+- 会先执行 `npm run build`，再覆盖目标目录的 `dist/`、`plugin.json` 等（**不**动已有 `node_modules`，除非你加 `--install-deps`）。
+- 其他路径可设环境变量：`$env:SIDEBENCH_PLUGIN_DIR="C:\custom\path"`。
+
+然后在 Antigravity 里重载窗口或禁用再启用插件即可看效果。
+
+若插件目录就是本仓库克隆，也可在插件目录内 `npm run build` 并重启 MCP。
+
+改过 UI 或服务端代码后，优先用 **`npm run install-plugin`**（或 `npm run build` + 重启 MCP）。
 
 ## 使用
 
@@ -145,6 +159,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 ```powershell
 npm install
 npm run build   # 把 ui/ 与 src/ 打包成 dist/app.html、dist/server.mjs
+npm run install-plugin   # 构建并同步到 ~/.gemini/config/plugins/antigravity-sidebench（本地看效果）
 npm run pack    # 生成 out/antigravity-sidebench-<version>-plugin.zip（免构建插件包）
 npm test        # 用临时 fixture home 跑端到端 MCP 测试
 npm run changelog  # 改完 CHANGELOG.md 后同步两个官网的数据

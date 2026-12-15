@@ -1,6 +1,7 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { iconEl, hydrateIcons } from './icons.js';
+import { loadingInline } from './loader.js';
 import { terminalFontOverride as resolveTerminalFont, terminalPalette } from './settings.js';
 
 /**
@@ -213,10 +214,9 @@ export function createTerminalManager(deps) {
     return new Promise((resolve) => {
       folderPickResolve = resolve;
       folderPickerList?.replaceChildren();
-      const loading = document.createElement('p');
-      loading.className = 'folder-empty';
-      loading.textContent = '正在加载文件夹列表…';
-      folderPickerList?.append(loading);
+      folderPickerList?.append(
+        loadingInline('正在加载文件夹列表…', { className: 'folder-empty', small: true }),
+      );
       if (folderPickerSearch) {
         folderPickerSearch.value = '';
         folderPickerSearch.oninput = () => renderFolderPickerRows(folderPickerAll);

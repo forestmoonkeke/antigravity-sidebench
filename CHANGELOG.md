@@ -4,6 +4,24 @@ Every published version of antigravity-sidebench, newest first. The release
 workflow reads this file, so GitHub releases and both sites stay in sync.
 `npm run changelog` regenerates the site data after an edit.
 
+## 0.1.5 — 2026-12-15
+
+### English
+- Settings dialog: card-based layout, clearer title/body type scale, no open animation; footer shows author, version and repository link with GitHub icon.
+- New custom select component (keyboard-accessible) for settings fonts and the toolbar project / recent-repository pickers, with hover and selected states and fixed line height so CJK labels are not clipped.
+- Segmented controls, switches and range sliders restyled with a subtler inactive background and a sliding thumb on segments; the Apply button stays disabled until settings differ from the last saved snapshot.
+- Empty editor state: large low-contrast plugin name instead of placeholder copy or motion.
+- All loading states use one shared bounce-cube loader (startup, inline waits, search-in-flight).
+- `npm run install-plugin` builds and copies the plugin into the local Antigravity plugins directory for quick UI checks.
+
+### 中文
+- 设置弹窗改为卡片分组与更清晰的标题/正文字号阶梯，打开时不再播放动效；底部展示作者、版本与带 GitHub 图标的仓库链接。
+- 新增可键盘操作的自定义选择器，用于设置内字体与顶栏项目/历史仓库下拉，悬停与选中态更清晰，并修正行高避免中文标签下缘被裁切。
+- 分段选择、开关与滑块视觉重做，未选中灰底更淡，分段带滑动指示条；未改动设置时「应用」按钮保持不可用。
+- 编辑器未打开文件时的空状态改为大号低对比度插件名称，不再使用占位文案或动画。
+- 启动、行内等待与搜索进行中等所有加载态统一为同一套弹跳方块动画。
+- 新增 `npm run install-plugin`：构建后一键复制到本机 Antigravity 插件目录，便于改完即看效果。
+
 ## 0.1.4 — 2026-12-14
 
 ### English
