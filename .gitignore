@@ -9,3 +9,6 @@ Thumbs.db
 
 # Built by the Pages workflow from site-app/
 site/liquid-glass/
+
+# Local agent rules and workspace settings (not part of the project source)
+.agents/
