@@ -84,8 +84,11 @@ function writeRuntimePackageJson(destRoot) {
 }
 
 function needsRuntimeDeps(destRoot) {
-  const nm = path.join(destRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
-  return !fs.existsSync(nm);
+  const deps = Object.keys(pkg.dependencies || {});
+  return deps.some((name) => {
+    const pkgJson = path.join(destRoot, 'node_modules', ...name.split('/'), 'package.json');
+    return !fs.existsSync(pkgJson);
+  });
 }
 
 const destRoot = resolvePluginDir();

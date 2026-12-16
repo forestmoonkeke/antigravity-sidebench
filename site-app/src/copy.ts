@@ -61,7 +61,7 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: 'An editor that checks first',
-          body: 'Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing.',
+          body: 'Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing. The Outline / Problems drawer shows LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation, plus one-click install for optional Vue, Go and Rust language servers.',
         },
         {
           title: 'Diffs and history',
@@ -96,7 +96,7 @@ export const COPY: Record<Lang, Copy> = {
       },
       s3: {
         title: 'Install the runtime dependency',
-        body: 'Only the native dependency the terminal needs, about 8 MB. No build toolchain, no editor or site sources.',
+        body: 'Installs the native terminal binding and the bundled language servers (TypeScript and Pyright), about 50 MB. No build toolchain, no editor or site sources.',
       },
       s4: {
         title: 'Restart and enable',
@@ -106,10 +106,11 @@ export const COPY: Record<Lang, Copy> = {
     },
     keys: {
       eyebrow: 'Keys',
-      title: 'Three shortcuts do most of the work.',
+      title: 'Four shortcuts do most of the work.',
       items: [
         { keys: ['Ctrl', 'P'], body: 'Quick open a file in the current project.' },
         { keys: ['Shift', 'Shift'], body: 'Search and replace across files, in the current project or all projects.' },
+        { keys: ['Ctrl', 'Shift', 'O'], body: 'Jump to a symbol in the current file (F12 definition, Shift+F12 references).' },
         { keys: ['Ctrl', 'S'], body: 'Save, after the hash check.' },
       ],
     },
@@ -163,7 +164,7 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: '写入前先校验的编辑器',
-          body: 'Monaco 提供高亮与查找替换；双击 Shift 可在当前项目或所有项目间搜索并替换，写入前校验哈希并支持一键撤回；Ctrl+S 同样先校验文件哈希再写入。',
+          body: 'Monaco 提供高亮与查找替换；双击 Shift 可在当前项目或所有项目间搜索并替换，写入前校验哈希并支持一键撤回；Ctrl+S 同样先校验文件哈希再写入。大纲 / 问题抽屉展示 LSP 符号与诊断，支持 Ctrl+Shift+O 快速跳转、F12 转到定义与 Shift+F12 查找引用，并可一键安装 Vue、Go、Rust 等可选语言服务器。',
         },
         {
           title: '差异与历史',
@@ -198,7 +199,7 @@ export const COPY: Record<Lang, Copy> = {
       },
       s3: {
         title: '安装运行依赖',
-        body: '只装终端用到的原生依赖，约 8 MB，不需要构建工具链，也不需要编辑器或官网的源码。',
+        body: '安装终端原生依赖与内置语言服务器（TypeScript / Pyright，约 50 MB），不需要构建工具链，也不需要编辑器或官网的源码。',
       },
       s4: {
         title: '重启并启用',
@@ -208,10 +209,11 @@ export const COPY: Record<Lang, Copy> = {
     },
     keys: {
       eyebrow: '快捷键',
-      title: '三个快捷键完成大部分操作。',
+      title: '四个快捷键完成大部分操作。',
       items: [
         { keys: ['Ctrl', 'P'], body: '在当前项目里快速打开文件。' },
         { keys: ['Shift', 'Shift'], body: '在当前项目或所有项目中搜索并替换文件内容。' },
+        { keys: ['Ctrl', 'Shift', 'O'], body: '在当前文件中快速跳转符号（F12 转到定义，Shift+F12 查找引用）。' },
         { keys: ['Ctrl', 'S'], body: '校验哈希后保存。' },
       ],
     },

@@ -4,6 +4,22 @@ Every published version of antigravity-sidebench, newest first. The release
 workflow reads this file, so GitHub releases and both sites stay in sync.
 `npm run changelog` regenerates the site data after an edit.
 
+## 0.1.7 — 2026-12-16
+
+### English
+- Collapsible Outline / Problems drawer inside the editor: switch tabs at the top, collapse or expand outline levels, and click any symbol or diagnostic to jump there; `Ctrl+Shift+O` opens the Monaco quick symbol picker.
+- Server-side LSP bridge with bundled common language servers: TypeScript/JavaScript (`typescript-language-server` + TypeScript 5 / `tsserver`) and Python (`pyright-langserver`) ship as plugin dependencies, so no global or `PATH` sniffing is needed. Language servers installed in the opened project still take priority, and `SIDEBENCH_LSP_<LANGUAGE>` can override any language. Supported languages get go-to-definition (`F12` / `Ctrl+Click`, automatically loading imported modules even when the target file is closed; pressing `Ctrl` alone no longer triggers navigation), find references (`Shift+F12`), hover information, document outline and diagnostics. Languages without a server fall back to a built-in single-file outline, and optional servers (Vue, Go, Rust) show a one-click Install button in the Outline status that installs `@vue/language-server` into the plugin or runs `go install` / `rustup` and stores the server inside the plugin.
+- Dirty editor buffers stay in sync with the language server on open, edit (debounced), save and close, so navigation and hover use unsaved text; saving still checks the content hash before writing.
+- Problems are grouped by file and severity with click-to-jump, and the editor chrome shows live error / warning counts that open Problems with one click.
+- All eight new tools (`lsp_status`, `lsp_install_server`, `lsp_sync`, `lsp_document_symbols`, `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`) are app-only, leaving the model tool list unchanged.
+
+### 中文
+- 编辑器内新增可收起的「大纲 / 问题」抽屉：顶部切换两个标签，支持折叠或展开大纲层级，点击符号或问题即可跳转；`Ctrl+Shift+O` 呼出 Monaco 快速符号跳转弹窗。
+- 服务端新增 LSP 桥接并内置常用语言服务器：TypeScript/JavaScript（`typescript-language-server` + TypeScript 5 / `tsserver`）与 Python（`pyright-langserver`）随插件依赖一起安装，不再扫描系统 `PATH` 或要求全局安装；项目自身安装的语言服务器仍优先使用，也可通过 `SIDEBENCH_LSP_<LANGUAGE>` 覆盖。支持转到定义（`F12` / `Ctrl+Click`，目标文件未打开时也会自动加载 import 模块；仅按下 `Ctrl` 不再误触发跳转）、查找引用（`Shift+F12`）、悬停信息、文档大纲与诊断。未安装语言服务器时自动降级为内置单文件大纲，Vue、Go、Rust 等可选语言会在大纲状态栏直接显示「一键安装」按钮（Vue 安装 `@vue/language-server` 到插件，Go / Rust 通过 `go install` / `rustup` 安装并存入插件目录）。
+- 打开、编辑（防抖）、保存与关闭标签时实时将编辑器缓冲区同步给语言服务器，未保存的修改也能参与跳转与悬停；保存仍写盘并校验内容哈希。
+- 问题列表按文件与严重级别分组并支持点击跳转；编辑器顶栏实时显示错误/警告计数，点击即可展开问题列表。
+- 新增的 8 个工具（`lsp_status`、`lsp_install_server`、`lsp_sync`、`lsp_document_symbols`、`lsp_definition`、`lsp_references`、`lsp_hover`、`lsp_diagnostics`）全部保持 appOnly，模型的工具列表不变。
+
 ## 0.1.6 — 2026-12-15
 
 ### English

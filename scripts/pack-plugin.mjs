@@ -9,9 +9,9 @@
  * that URL on every release, so a download button matches the release it sits in.
  *
  * The archive carries the built `dist/`, the plugin manifest and a trimmed
- * `package.json` whose only dependency is the native terminal binding, so the
- * user runs `npm install --omit=dev` (a few MB) instead of cloning the repo and
- * pulling the whole build toolchain.
+ * `package.json` with the native terminal binding plus the bundled language
+ * servers, so the user runs `npm install --omit=dev` instead of cloning the
+ * repo and pulling the whole build toolchain.
  *
  * Zip is written by hand (deflate + crc32) so packing works on Windows, macOS
  * and CI without extra dependencies or platform tools.
@@ -74,8 +74,8 @@ const runtimePkg = {
 };
 fs.writeFileSync(path.join(stage, 'package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`, 'utf8');
 
-if (!runtimePkg.dependencies || Object.keys(runtimePkg.dependencies).length !== 1) {
-  console.warn('warning: the plugin package should need exactly one runtime dependency (node-pty)');
+if (!runtimePkg.dependencies || !Object.keys(runtimePkg.dependencies).length) {
+  console.warn('warning: the plugin package has no runtime dependencies');
 }
 
 /* ----------------------------------------------------------------------- zip */

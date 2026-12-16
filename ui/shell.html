@@ -1106,6 +1106,365 @@
   .editor-mount .monaco-editor .overflow-guard { height: 100% !important; }
   .suggest-widget { z-index: 5000 !important; }
 
+  /* ------------------------------------------------------- editor lsp */
+  #code .code-body {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+  .pane-lsp-tools {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3xs);
+  }
+  .pane-tool-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: var(--radius-sm);
+  }
+  .pane-tool-btn .ic { width: 14px; height: 14px; }
+  .pane-tool-btn[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--ring);
+  }
+  .lsp-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 6px;
+    border: var(--rule-hair) solid var(--line-soft);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .lsp-summary:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  .lsp-summary[aria-pressed="true"] {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--ring) 34%, var(--line-soft));
+    color: var(--ring);
+  }
+  .lsp-summary-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: inherit;
+    opacity: .78;
+  }
+  .lsp-summary-item .ic { width: 11px; height: 11px; }
+  .lsp-summary-item:has(.lsp-count-num.has-issues) { opacity: 1; }
+  .lsp-summary-item.err .lsp-count-num.has-issues {
+    color: var(--err);
+    font-weight: var(--fw-semibold);
+  }
+  .lsp-summary-item.warn .lsp-count-num.has-issues {
+    color: var(--warn);
+    font-weight: var(--fw-semibold);
+  }
+  .lsp-drawer {
+    flex: none;
+    width: 248px;
+    min-width: 0;
+    margin: var(--space-2xs) var(--space-xs) var(--space-xs) 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: var(--rule-hair) solid var(--line-soft);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+  }
+  .lsp-drawer-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 30px;
+    padding: 2px var(--space-2xs) 0;
+    border-bottom: var(--rule-hair) solid var(--line-soft);
+    background: var(--bg-sunken);
+  }
+  .lsp-drawer-tabs {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+    align-self: stretch;
+    gap: 2px;
+  }
+  .lsp-drawer-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: auto;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+    background: transparent;
+    color: var(--fg-mute);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+  }
+  .lsp-drawer-tab:hover:not(.active) { background: var(--bg-hover); color: var(--fg-soft); }
+  .lsp-drawer-tab.active { color: var(--fg); font-weight: var(--fw-semibold); }
+  .lsp-drawer-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--ring);
+  }
+  .lsp-drawer-tab .ic { width: 12px; height: 12px; }
+  .lsp-tab-badge {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--err-soft);
+    color: var(--err);
+    font-size: var(--fs-xs);
+    line-height: 16px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .lsp-drawer-icon-btn {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: var(--radius-sm);
+  }
+  .lsp-drawer-icon-btn .ic { width: 13px; height: 13px; }
+  .lsp-drawer-status {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: var(--rule-hair) solid var(--line-soft);
+    background: var(--bg-sunken);
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .lsp-drawer-status.lsp-status-offline { color: var(--warn); }
+  .lsp-status-text { white-space: pre-wrap; }
+  .lsp-install-btn {
+    height: 24px;
+    padding: 0 8px;
+    gap: 4px;
+    border-color: var(--ring);
+    background: var(--accent-soft);
+    color: var(--ring);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .lsp-install-btn:hover:not(:disabled) {
+    border-color: var(--ring);
+    background: var(--accent-soft);
+    color: var(--ring);
+    filter: brightness(0.97);
+  }
+  .lsp-install-btn:disabled { opacity: 0.75; }
+  .lsp-install-btn .ic { width: 12px; height: 12px; }
+  .lsp-install-error {
+    color: var(--err);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .lsp-drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-2xs);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--fg) 24%, transparent) transparent;
+  }
+  .lsp-empty {
+    padding: var(--space-lg) var(--space-sm);
+    color: var(--fg-mute);
+    font-size: var(--fs-sm);
+    text-align: center;
+    line-height: 1.6;
+  }
+  .lsp-outline-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 26px;
+    height: auto;
+    padding: 2px 6px 2px calc(4px + var(--lsp-depth, 0) * 12px);
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--fg);
+    font-size: var(--fs-sm);
+    text-align: left;
+  }
+  .lsp-outline-row:hover { background: var(--bg-hover); }
+  .lsp-outline-twisty {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    color: var(--fg-mute);
+    border-radius: var(--radius-xs);
+  }
+  .lsp-outline-twisty:not(.empty):hover { background: var(--bg-active); color: var(--fg); }
+  .lsp-outline-twisty.empty { pointer-events: none; }
+  .lsp-outline-twisty .ic { width: 12px; height: 12px; }
+  .lsp-symbol-kind {
+    flex: none;
+    min-width: 34px;
+    padding: 0 4px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-sunken);
+    color: var(--fg-mute);
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .lsp-outline-row[data-kind="function"] .lsp-symbol-kind,
+  .lsp-outline-row[data-kind="method"] .lsp-symbol-kind,
+  .lsp-outline-row[data-kind="constructor"] .lsp-symbol-kind { color: var(--ring); }
+  .lsp-outline-row[data-kind="class"] .lsp-symbol-kind,
+  .lsp-outline-row[data-kind="interface"] .lsp-symbol-kind,
+  .lsp-outline-row[data-kind="struct"] .lsp-symbol-kind,
+  .lsp-outline-row[data-kind="enum"] .lsp-symbol-kind { color: var(--warn); }
+  .lsp-outline-row[data-kind="variable"] .lsp-symbol-kind,
+  .lsp-outline-row[data-kind="constant"] .lsp-symbol-kind,
+  .lsp-outline-row[data-kind="property"] .lsp-symbol-kind { color: var(--ok); }
+  .lsp-symbol-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: var(--fs-sm);
+  }
+  .lsp-symbol-detail {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-mute);
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+  }
+  .lsp-symbol-line {
+    flex: none;
+    margin-left: auto;
+    padding-left: 4px;
+    color: var(--fg-mute);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .lsp-problem-group + .lsp-problem-group {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: var(--rule-hair) solid var(--line-soft);
+  }
+  .lsp-problem-group-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 4px 6px;
+    color: var(--fg-soft);
+    font-size: var(--fs-xs);
+  }
+  .lsp-problem-file { flex: none; color: var(--fg); font-weight: var(--fw-semibold); }
+  .lsp-problem-dir {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-mute);
+  }
+  .lsp-problem-count {
+    flex: none;
+    color: var(--fg-mute);
+    font-variant-numeric: tabular-nums;
+  }
+  .lsp-problem-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding: 5px 6px;
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--fg);
+    text-align: left;
+  }
+  .lsp-problem-row:hover { background: var(--bg-hover); }
+  .lsp-problem-glyph { flex: none; display: inline-flex; margin-top: 1px; }
+  .lsp-problem-glyph .ic { width: 14px; height: 14px; color: var(--fg-mute); }
+  .lsp-problem-row.severity-err .lsp-problem-glyph .ic { color: var(--err); }
+  .lsp-problem-row.severity-warn .lsp-problem-glyph .ic { color: var(--warn); }
+  .lsp-problem-row.severity-info .lsp-problem-glyph .ic { color: var(--ring); }
+  .lsp-problem-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .lsp-problem-msg {
+    color: var(--fg);
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .lsp-problem-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--fg-mute);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .lsp-problem-source {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 640px) {
+    #code .code-body { position: relative; }
+    .lsp-drawer {
+      position: absolute;
+      top: 4px;
+      right: 8px;
+      bottom: 8px;
+      width: min(270px, 82%);
+      margin: 0;
+      box-shadow: var(--shadow-md);
+      z-index: 40;
+    }
+  }
+
   /* ------------------------------------------------------------- preview */
   #preview { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .view-toggle { flex: none; }
@@ -2556,6 +2915,70 @@
   }
   .qo-hit { color: var(--ring); font-weight: var(--fw-semibold); }
 
+  /* ------------------------------------------------------- lsp picker */
+  .lsp-picker {
+    width: min(620px, 100%);
+    max-height: calc(100vh - 16vh);
+  }
+  .lsp-picker-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: 10px 10px 8px 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .lsp-picker-title {
+    flex: 1;
+    min-width: 0;
+    color: var(--fg);
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+  }
+  .lsp-picker-head .ghost.icon-only { width: 24px; height: 24px; }
+  .lsp-picker-head .ic { width: 14px; height: 14px; }
+  .lsp-picker .quick-open-list { max-height: min(46vh, 420px); }
+  .lsp-picker-row {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 2px;
+    height: auto;
+    min-height: 52px;
+    padding: 6px 8px;
+  }
+  .lsp-picker-row .quick-open-kind {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+  }
+  .lsp-picker-row .quick-open-kind .ic { width: 14px; height: 14px; color: var(--ring); }
+  .lsp-picker-head-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding-left: 20px;
+  }
+  .lsp-picker-name {
+    flex: none;
+    max-width: 42%;
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+  }
+  .lsp-picker-row .quick-open-fold { flex: 0 1 auto; }
+  .lsp-picker-snippet {
+    padding-left: 20px;
+    overflow: hidden;
+    color: var(--fg-soft);
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   /* -------------------------------------------------- quick open search extras */
   .quick-open-head {
     flex: none;
@@ -3382,6 +3805,19 @@
           <span id="fileState" class="file-state">未选择文件</span>
           <div id="historyRepos" class="history-repos hidden"></div>
         </div>
+        <div class="pane-lsp-tools">
+          <button id="lspSummaryBtn" type="button" class="lsp-summary hidden" title="问题：错误与警告计数" aria-label="打开问题列表" aria-pressed="false">
+            <span class="lsp-summary-item err">
+              <span class="ic-slot" data-icon="circle-x"></span><span id="lspErrorCount" class="lsp-count-num">0</span>
+            </span>
+            <span class="lsp-summary-item warn">
+              <span class="ic-slot" data-icon="triangle-alert"></span><span id="lspWarningCount" class="lsp-count-num">0</span>
+            </span>
+          </button>
+          <button id="lspOutlineBtn" type="button" class="ghost icon-only pane-tool-btn hidden" title="代码大纲（Ctrl+Shift+O）" aria-label="代码大纲" aria-pressed="false">
+            <span class="ic-slot" data-icon="list-tree"></span>
+          </button>
+        </div>
         <div id="viewToggle" class="diff-seg view-toggle hidden" role="group" aria-label="查看方式">
           <button type="button" id="viewSourceBtn" title="源码" aria-pressed="false">
             <span class="ic-slot" data-icon="code"></span><span class="seg-label">源码</span>
@@ -3398,7 +3834,29 @@
           <p class="empty-brand-title" aria-hidden="true">antigravity-sidebench</p>
         </div>
         <div id="code" class="code hidden">
-          <div id="editorMount" class="editor-mount" aria-label="文件内容"></div>
+          <div class="code-body">
+            <div id="editorMount" class="editor-mount" aria-label="文件内容"></div>
+            <aside id="lspDrawer" class="lsp-drawer hidden" role="complementary" aria-label="代码大纲与问题">
+              <div class="lsp-drawer-head">
+                <div class="lsp-drawer-tabs" role="tablist" aria-label="代码信息">
+                  <button type="button" id="lspTabOutline" class="lsp-drawer-tab active" role="tab" aria-selected="true">
+                    <span class="ic-slot" data-icon="list-tree"></span><span>大纲</span>
+                  </button>
+                  <button type="button" id="lspTabProblems" class="lsp-drawer-tab" role="tab" aria-selected="false">
+                    <span class="ic-slot" data-icon="circle-alert"></span><span>问题</span><span id="lspProblemsBadge" class="lsp-tab-badge hidden"></span>
+                  </button>
+                </div>
+                <button id="lspDrawerRefresh" type="button" class="ghost icon-only lsp-drawer-icon-btn" title="刷新大纲与诊断" aria-label="刷新大纲与诊断">
+                  <span class="ic-slot" data-icon="refresh-cw"></span>
+                </button>
+                <button id="lspDrawerClose" type="button" class="ghost icon-only lsp-drawer-icon-btn" title="收起抽屉" aria-label="收起抽屉">
+                  <span class="ic-slot" data-icon="panel-right-close"></span>
+                </button>
+              </div>
+              <div id="lspDrawerStatus" class="lsp-drawer-status hidden"></div>
+              <div id="lspDrawerBody" class="lsp-drawer-body" role="region" aria-label="代码信息列表"></div>
+            </aside>
+          </div>
         </div>
         <div id="preview" class="preview hidden" aria-label="文件预览">
           <div id="previewImage" class="preview-image hidden">
@@ -3537,6 +3995,21 @@
     <div class="quick-open-foot">
       <span id="quickOpenHint">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
       <span id="quickOpenCount"></span>
+    </div>
+  </div>
+</div>
+
+<div id="lspPicker" class="overlay quick-open-overlay hidden" role="dialog" aria-modal="true" aria-label="选择位置" tabindex="-1">
+  <div class="quick-open lsp-picker">
+    <div class="lsp-picker-head">
+      <span id="lspPickerTitle" class="lsp-picker-title">选择位置</span>
+      <button id="lspPickerClose" type="button" class="ghost icon-only" title="关闭" aria-label="关闭">
+        <span class="ic-slot" data-icon="x"></span>
+      </button>
+    </div>
+    <div id="lspPickerList" class="quick-open-list" role="listbox" aria-label="位置列表"></div>
+    <div class="quick-open-foot">
+      <span id="lspPickerHint">↑↓ 选择 · Enter 跳转 · Esc 关闭</span>
     </div>
   </div>
 </div>

@@ -6,6 +6,7 @@ import {
 } from '@modelcontextprotocol/ext-apps';
 import './monaco-environment.js';
 import { createCodeEditor, preloadEditorFont, refreshMonacoAppearance, setDiagReporter } from './monaco-setup.js';
+import { createLspController } from './lsp-ui.js';
 import { renderFileDiff2Html, renderFileDiffBody } from './diff2html-view.js';
 import { hydrateIcons, icon, iconEl } from './icons.js';
 import { bounceCubeLoader, loadingInline } from './loader.js';
@@ -88,6 +89,23 @@ const el = {
   previewMarkdown: $('previewMarkdown'),
   previewNotice: $('previewNotice'),
   previewNoticeText: $('previewNoticeText'),
+  lspSummaryBtn: $('lspSummaryBtn'),
+  lspErrorCount: $('lspErrorCount'),
+  lspWarningCount: $('lspWarningCount'),
+  lspOutlineBtn: $('lspOutlineBtn'),
+  lspDrawer: $('lspDrawer'),
+  lspTabOutline: $('lspTabOutline'),
+  lspTabProblems: $('lspTabProblems'),
+  lspProblemsBadge: $('lspProblemsBadge'),
+  lspDrawerRefresh: $('lspDrawerRefresh'),
+  lspDrawerClose: $('lspDrawerClose'),
+  lspDrawerStatus: $('lspDrawerStatus'),
+  lspDrawerBody: $('lspDrawerBody'),
+  lspPicker: $('lspPicker'),
+  lspPickerTitle: $('lspPickerTitle'),
+  lspPickerList: $('lspPickerList'),
+  lspPickerHint: $('lspPickerHint'),
+  lspPickerClose: $('lspPickerClose'),
   paneDiff: $('paneDiff'),
   paneHistory: $('paneHistory'),
   terminalSubTabs: $('terminalSubTabs'),
@@ -252,6 +270,7 @@ const state = {
 };
 
 let codeEditor = null;
+let lspController = null;
 /** 与服务端 MAX_TEXT_BYTES 对齐：超过此大小只能看名字，不能在编辑器里打开。 */
 const MAX_OPEN_MB = 8;
 /** 图片预览上限（与服务端 MAX_IMAGE_BYTES 对齐）。 */
@@ -968,6 +987,8 @@ function invalidateDirCache(abs) {
 }
 
 async function updateTabsAfterPathMove(from, to) {
+  const openBefore = state.openAbs;
+  let openMovedTo = '';
   for (const sess of state.tabSessions.values()) {
     for (const tab of sess.tabs) {
       if (tab.abs === from || tab.abs.startsWith(from + '\\') || tab.abs.startsWith(from + '/')) {
@@ -981,17 +1002,29 @@ async function updateTabsAfterPathMove(from, to) {
   }
   if (state.openAbs && (state.openAbs === from || state.openAbs.startsWith(from + '\\') || state.openAbs.startsWith(from + '/'))) {
     state.openAbs = to + state.openAbs.slice(from.length);
+    openMovedTo = state.openAbs;
     state.dirty = false;
+  }
+  if (openBefore && openMovedTo) {
+    lspController?.onClosed(openBefore);
+    lspController?.onDocumentLoaded(openMovedTo, editorValue());
   }
   renderFileTabs();
   schedulePersistTabSessions();
 }
 
 async function removeTabsUnder(abs) {
+  const removed = new Set();
   for (const sess of state.tabSessions.values()) {
+    for (const tab of sess.tabs) {
+      if (tab.abs === abs || tab.abs.startsWith(abs + '\\') || tab.abs.startsWith(abs + '/')) {
+        removed.add(tab.abs);
+      }
+    }
     sess.tabs = sess.tabs.filter((t) => !(t.abs === abs || t.abs.startsWith(abs + '\\') || t.abs.startsWith(abs + '/')));
     if (!sess.tabs.some((t) => pathEquals(t.abs, sess.activeAbs))) sess.activeAbs = sess.tabs[0]?.abs || '';
   }
+  for (const closedAbs of removed) lspController?.onClosed(closedAbs);
   if (state.openAbs && (state.openAbs === abs || state.openAbs.startsWith(abs + '\\') || state.openAbs.startsWith(abs + '/'))) {
     closeEditorPane();
   }
@@ -1191,6 +1224,7 @@ function updatePaneTabs() {
   el.paneEditor.classList.toggle('hidden', state.viewMode !== 'editor');
   el.paneDiff.classList.toggle('hidden', state.viewMode !== 'diff');
   el.paneHistory.classList.toggle('hidden', state.viewMode !== 'history');
+  el.lspOutlineBtn?.closest('.pane-lsp-tools')?.classList.toggle('hidden', state.viewMode !== 'editor');
   updateViewToggle();
 }
 
@@ -1967,6 +2001,7 @@ function markDirty() {
     renderFileTabs();
   }
   scheduleMarkdownPreview();
+  lspController?.scheduleChange();
 }
 
 /* ------------------------------------------------------------------ MCP */
@@ -2135,6 +2170,8 @@ function populateProjectSelect() {
 }
 
 function closeEditorPane() {
+  const closingAbs = state.openAbs;
+  if (closingAbs) lspController?.onClosed(closingAbs);
   state.openAbs = '';
   state.version = '';
   state.dirty = false;
@@ -2416,6 +2453,7 @@ async function closeFileTab(abs) {
   }
 
   const wasActive = state.openAbs && pathEquals(abs, state.openAbs);
+  lspController?.onClosed(abs);
   sess.tabs.splice(idx, 1);
   if (wasActive) {
     const next = sess.tabs[idx] || sess.tabs[idx - 1];
@@ -3189,6 +3227,7 @@ function applyDocToEditor(abs, content) {
   } finally {
     state.loadingDoc = false;
   }
+  lspController?.onDocumentLoaded(abs, content ?? '');
 }
 
 /* ------------------------------------------------------ preview (image/md) */
@@ -3419,6 +3458,7 @@ async function loadImageIntoEditor(abs) {
     state.imageError = '';
     state.mdRenderToken += 1;
     setEditorValue('', { silent: true });
+    lspController?.clearActive();
     el.save.disabled = true;
     el.previewImage.classList.remove('actual');
     switchViewMode('editor');
@@ -3441,6 +3481,7 @@ async function loadImageIntoEditor(abs) {
     state.imageError = error?.message || '图片无法显示';
     state.mdRenderToken += 1;
     setEditorValue('', { silent: true });
+    lspController?.clearActive();
     el.save.disabled = true;
     switchViewMode('editor');
     applyFileView();
@@ -4829,6 +4870,28 @@ async function acceptCodeHit(hit) {
   revealEditorPosition(hit.line, hit.column, hit.length);
 }
 
+/** 打开 LSP 返回的定义 / 引用 / 问题位置（支持跨项目与未打开的文件）。 */
+async function openLspLocation(loc) {
+  if (!loc?.abs) return;
+  try {
+    if (!pathEquals(loc.abs, state.openAbs)) {
+      const owner = state.groups.find((group) => isAbsInProject(loc.abs, group));
+      if (owner && owner.id !== state.selectedProjectId) {
+        switchProjectContext(owner.id);
+      }
+      await requestOpenFile(loc.abs, { pinned: true });
+    }
+    if (!pathEquals(loc.abs, state.openAbs)) return;
+    if (canPreviewInPlace(loc.abs) && state.fileView !== 'source') {
+      state.fileView = 'source';
+      applyFileView();
+    }
+    revealEditorPosition(loc.line, loc.column, loc.length || 0);
+  } catch (error) {
+    toast(error?.message || '无法打开目标位置');
+  }
+}
+
 async function acceptQuickOpen(index) {
   const row = state.quickOpenResults[index];
   if (!row) return;
@@ -4859,11 +4922,12 @@ async function saveCurrentFile() {
   state.saving = true;
   el.save.disabled = true;
   setFileState(`${basename(state.openAbs)} · 保存中…`, 'dirty');
+  const savedContent = editorValue();
 
   try {
     const doc = await callTool('save_file', {
       abs: state.openAbs,
-      content: editorValue(),
+      content: savedContent,
       expectedVersion: state.version,
     });
     state.version = doc.version;
@@ -4871,6 +4935,7 @@ async function saveCurrentFile() {
     state.conflicted = false;
     // 该文件可能被 README 当作图片引用，保存后丢弃旧缓存。
     state.imageCache.delete(pathKey(doc.abs));
+    lspController?.onSaved(doc.abs, savedContent);
     refreshFileStateLabel();
     setStatus(`${doc.abs} · ${formatSize(doc.bytes)} · 已保存`);
     flushEditorToTabRecord();
@@ -5034,6 +5099,15 @@ document.addEventListener('keydown', (event) => {
     if (!el.quickOpen.classList.contains('hidden')) return;
     event.preventDefault();
     openQuickOpen();
+    return;
+  }
+  if (event.shiftKey && (event.key === 'o' || event.key === 'O')) {
+    if (state.surfaceMode !== 'editor' || state.viewMode !== 'editor' || !state.openAbs) return;
+    if (event.target instanceof Element && event.target.closest('.monaco-editor')) return;
+    if (!el.quickOpen.classList.contains('hidden')) return;
+    if (el.lspPicker && !el.lspPicker.classList.contains('hidden')) return;
+    event.preventDefault();
+    lspController?.triggerQuickOutline();
     return;
   }
   if (!event.shiftKey && (event.key === 'w' || event.key === 'W')) {
@@ -5445,6 +5519,32 @@ function initEditor() {
     onSave: saveCurrentFile,
     onQuickOpen: openQuickOpen,
   });
+  lspController = createLspController({
+    callTool,
+    onOpenLocation: openLspLocation,
+    onToast: (message) => toast(message),
+    getEditor: () => codeEditor?.editor || null,
+    els: {
+      drawer: el.lspDrawer,
+      outlineBtn: el.lspOutlineBtn,
+      summaryBtn: el.lspSummaryBtn,
+      errorCount: el.lspErrorCount,
+      warningCount: el.lspWarningCount,
+      tabOutline: el.lspTabOutline,
+      tabProblems: el.lspTabProblems,
+      problemsBadge: el.lspProblemsBadge,
+      refreshBtn: el.lspDrawerRefresh,
+      closeBtn: el.lspDrawerClose,
+      status: el.lspDrawerStatus,
+      body: el.lspDrawerBody,
+      picker: el.lspPicker,
+      pickerTitle: el.lspPickerTitle,
+      pickerList: el.lspPickerList,
+      pickerHint: el.lspPickerHint,
+      pickerClose: el.lspPickerClose,
+    },
+  });
+  lspController.attachEditor(codeEditor.editor);
 }
 
 function hideBootScreen() {

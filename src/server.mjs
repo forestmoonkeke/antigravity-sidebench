@@ -46,6 +46,20 @@ import {
 } from './terminal.mjs';
 import { readPwshTerminalFont } from './terminal-font.mjs';
 import { buildUniqueTerminalFolders, normalizeTerminalFolderKey } from './terminal-folders.mjs';
+import {
+  clearLspFailures,
+  closeAllLspSessions,
+  languageInfo,
+  lspDefinition,
+  lspDiagnostics,
+  lspDocumentSymbols,
+  lspHover,
+  lspReferences,
+  lspStatus,
+  lspSync,
+  resolveLanguageCommand,
+} from './lsp.mjs';
+import { installLanguageServer, isInstallableLanguage } from './lsp-install.mjs';
 
 const HTML_PATH = fileURLToPath(new URL('../dist/app.html', import.meta.url));
 const UI_URI = 'ui://antigravity-sidebench/app.html';
@@ -1679,6 +1693,285 @@ server.registerTool('revert_replace', {
   }
 });
 
+/* --------------------------------------------------------------- LSP (app-only) */
+
+async function lspContextFor(abs, { mustExist = true } = {}) {
+  const projects = await loadProjects();
+  const roots = [...new Set(projects.flatMap((p) => p.folders))];
+  let safe = '';
+  if (abs) {
+    safe = await safeAbsPath(abs, roots, { mustExist });
+  }
+  let root = '';
+  if (safe) {
+    const target = normalizePathKey(safe);
+    for (const folder of roots) {
+      const key = normalizePathKey(folder);
+      if (target === key || target.startsWith(`${key}/`)) {
+        if (folder.length > root.length) root = folder;
+      }
+    }
+  }
+  return {
+    safe,
+    roots,
+    root: root || (safe ? path.dirname(safe) : (roots[0] || '')),
+  };
+}
+
+server.registerTool('lsp_status', {
+  title: '语言服务状态',
+  description: '检测本机可用的语言服务器，以及当前文件对应的语言与降级提示。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs } = {}) => {
+  try {
+    if (abs) {
+      const ctx = await lspContextFor(abs);
+      return {
+        content: [{ type: 'text', text: '已检测语言服务状态。' }],
+        structuredContent: lspStatus({ roots: ctx.roots, abs: ctx.safe }),
+      };
+    }
+    const projects = await loadProjects();
+    const roots = [...new Set(projects.flatMap((p) => p.folders))];
+    return {
+      content: [{ type: 'text', text: '已检测语言服务状态。' }],
+      structuredContent: lspStatus({ roots, abs: '' }),
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_install_server', {
+  title: '安装语言服务器',
+  description: '按当前文件语言一键安装可选语言服务器。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000),
+    language: z.string().min(1).max(40).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, language } = {}) => {
+  try {
+    const ctx = await lspContextFor(abs);
+    const info = languageInfo(ctx.safe);
+    const key = String(language || info.key || '').trim().toLowerCase();
+    if (!key) throw new Error('当前文件不支持安装语言服务器。');
+    if (!isInstallableLanguage(key)) throw new Error('该语言暂不支持一键安装语言服务器。');
+    if (info.key && key !== info.key) throw new Error('所选语言与当前文件不匹配。');
+    if (resolveLanguageCommand(key, ctx.roots)) {
+      return {
+        content: [{ type: 'text', text: '语言服务器已可用。' }],
+        structuredContent: {
+          ok: true,
+          alreadyInstalled: true,
+          language: key,
+          message: '语言服务器已可用。',
+        },
+      };
+    }
+    const result = await installLanguageServer({ language: key });
+    if (result.ok) clearLspFailures(key);
+    return {
+      content: [{ type: 'text', text: result.message || (result.ok ? '安装完成。' : '安装失败。') }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_sync', {
+  title: '同步编辑器缓冲区',
+  description: '向语言服务器同步打开、编辑、保存与关闭文件的缓冲区内容。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000),
+    action: z.enum(['open', 'change', 'save', 'close']),
+    text: z.string().max(MAX_TEXT_BYTES).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, action, text } = {}) => {
+  try {
+    const ctx = await lspContextFor(abs, { mustExist: action !== 'close' });
+    const result = await lspSync({
+      abs: ctx.safe,
+      action,
+      text,
+      roots: ctx.roots,
+      root: ctx.root,
+    });
+    return {
+      content: [{ type: 'text', text: result.lsp ? '已同步到语言服务器。' : '当前语言未启用语言服务器。' }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_document_symbols', {
+  title: '文档大纲',
+  description: '获取文件的文档大纲符号；有语言服务器时走 LSP，否则降级为内置单文件解析。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000),
+    text: z.string().max(MAX_TEXT_BYTES).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, text } = {}) => {
+  try {
+    const ctx = await lspContextFor(abs);
+    const result = await lspDocumentSymbols({
+      abs: ctx.safe,
+      text,
+      roots: ctx.roots,
+      root: ctx.root,
+    });
+    return {
+      content: [{
+        type: 'text',
+        text: result.lsp
+          ? `已读取 ${result.symbols.length} 个大纲符号。`
+          : `已返回内置大纲（${result.symbols.length} 个符号）。`,
+      }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_definition', {
+  title: '转到定义',
+  description: '通过语言服务器查询光标位置的符号定义（支持跨文件）。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000),
+    line: z.number().int().min(1),
+    column: z.number().int().min(1),
+    text: z.string().max(MAX_TEXT_BYTES).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, line, column, text } = {}) => {
+  try {
+    const ctx = await lspContextFor(abs);
+    const result = await lspDefinition({
+      abs: ctx.safe,
+      line,
+      column,
+      text,
+      roots: ctx.roots,
+      root: ctx.root,
+    });
+    return {
+      content: [{ type: 'text', text: result.lsp ? `找到 ${result.locations.length} 个定义。` : '当前语言未启用语言服务器。' }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_references', {
+  title: '查找引用',
+  description: '通过语言服务器查询光标位置符号的引用列表。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000),
+    line: z.number().int().min(1),
+    column: z.number().int().min(1),
+    text: z.string().max(MAX_TEXT_BYTES).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, line, column, text } = {}) => {
+  try {
+    const ctx = await lspContextFor(abs);
+    const result = await lspReferences({
+      abs: ctx.safe,
+      line,
+      column,
+      text,
+      roots: ctx.roots,
+      root: ctx.root,
+    });
+    return {
+      content: [{ type: 'text', text: result.lsp ? `找到 ${result.references.length} 处引用。` : '当前语言未启用语言服务器。' }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_hover', {
+  title: '悬停信息',
+  description: '通过语言服务器读取光标位置符号的悬停文档与类型信息。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000),
+    line: z.number().int().min(1),
+    column: z.number().int().min(1),
+    text: z.string().max(MAX_TEXT_BYTES).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, line, column, text } = {}) => {
+  try {
+    const ctx = await lspContextFor(abs);
+    const result = await lspHover({
+      abs: ctx.safe,
+      line,
+      column,
+      text,
+      roots: ctx.roots,
+      root: ctx.root,
+    });
+    return {
+      content: [{ type: 'text', text: result.hover ? '已读取悬停信息。' : '没有悬停信息。' }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_diagnostics', {
+  title: '诊断信息',
+  description: '读取语言服务器发布到指定文件或当前项目的诊断问题。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000).optional(),
+    all: z.boolean().optional(),
+    text: z.string().max(MAX_TEXT_BYTES).optional(),
+    waitMs: z.number().int().min(0).max(2000).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, all = false, text, waitMs = 0 } = {}) => {
+  try {
+    if (!all && !abs) throw new Error('请指定文件或启用 all。');
+    if (all) {
+      const projects = await loadProjects();
+      const roots = [...new Set(projects.flatMap((p) => p.folders))];
+      const result = await lspDiagnostics({ all: true, roots });
+      return {
+        content: [{ type: 'text', text: `读取到 ${result.diagnostics.length} 条诊断。` }],
+        structuredContent: result,
+      };
+    }
+    const ctx = await lspContextFor(abs);
+    const result = await lspDiagnostics({
+      abs: ctx.safe,
+      text,
+      waitMs,
+      roots: ctx.roots,
+      root: ctx.root,
+    });
+    return {
+      content: [{ type: 'text', text: `读取到 ${result.diagnostics.length} 条诊断。` }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
 server.registerTool('read_file', {
   title: '读取文件',
   description: '读取绝对路径所指的 UTF-8 文本文件，并返回版本哈希。',
@@ -2541,4 +2834,5 @@ server.registerTool('client_diag', {
 });
 
 const transport = new StdioServerTransport();
+transport.onclose = () => closeAllLspSessions();
 await server.connect(transport);

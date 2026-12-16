@@ -13,6 +13,7 @@ import { execSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { installLanguageServer, isInstallableLanguage } from '../src/lsp-install.mjs';
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serverPath = path.join(pluginRoot, 'dist', 'server.mjs');
@@ -105,6 +106,39 @@ await writeFile(crlfFile, crlfOriginalBytes);
 await writeFile(mutableFile, mutableOriginal, 'utf8');
 await writeFile(betaReplaceFile, betaReplaceOriginal, 'utf8');
 
+// LSP fixtures: a small TypeScript pair, a Python file and a Markdown outline.
+// Keep the contents free of words used by the search fixtures above.
+await writeFile(
+  path.join(projectA, 'src', 'lsp-sample.ts'),
+  'export function sampleFn() {\n  return 1;\n}\nexport class SampleClass {}\n',
+  'utf8',
+);
+await writeFile(
+  path.join(projectA, 'src', 'other.ts'),
+  'export function targetSymbol() {\n  return 2;\n}\n',
+  'utf8',
+);
+await writeFile(
+  path.join(projectA, 'src', 'demo.py'),
+  'class Demo:\n    def run(self):\n        return 1\n',
+  'utf8',
+);
+await writeFile(
+  path.join(projectA, 'src', 'lsp-guide.md'),
+  '# Sample Heading\n\n## Details\n',
+  'utf8',
+);
+await writeFile(
+  path.join(projectA, 'src', 'cross-a.ts'),
+  "import { computeValue } from './cross-b';\n\nexport function useCompute() {\n  return computeValue(2);\n}\n",
+  'utf8',
+);
+await writeFile(
+  path.join(projectA, 'src', 'cross-b.ts'),
+  'export function computeValue(n: number) {\n  return n * 2;\n}\n',
+  'utf8',
+);
+
 const writeProject = (id, name, folders) => writeFile(
   path.join(registry, `${id}.json`),
   JSON.stringify({
@@ -139,11 +173,19 @@ try {
 
 
 const client = new Client({ name: 'test-host', version: '1.0.0' }, { capabilities: {} });
+const mockLspPath = path.join(pluginRoot, 'scripts', 'mock-lsp.mjs');
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [serverPath],
   cwd: pluginRoot,
-  env: { ...process.env, USERPROFILE: fakeHome, HOME: fakeHome, SIDEBENCH_DATA_DIR: dataDir },
+  env: {
+    ...process.env,
+    USERPROFILE: fakeHome,
+    HOME: fakeHome,
+    SIDEBENCH_DATA_DIR: dataDir,
+    SIDEBENCH_LSP_TYPESCRIPT: `"${mockLspPath}"`,
+    SIDEBENCH_LSP_PYTHON: 'sidebench-missing-lsp-binary',
+  },
 });
 
 try {
@@ -154,6 +196,7 @@ try {
   const names = tools.map((t) => t.name);
   for (const expected of ['open_editor', 'load_all', 'list_dir', 'index_files', 'search_code', 'replace_in_files', 'revert_replace', 'read_file', 'read_image', 'read_remote_image', 'save_file', 'create_file',
     'create_dir', 'rename_path', 'move_path', 'delete_path', 'reveal_path',
+    'lsp_status', 'lsp_install_server', 'lsp_sync', 'lsp_document_symbols', 'lsp_definition', 'lsp_references', 'lsp_hover', 'lsp_diagnostics',
     'terminal_list', 'terminal_folders', 'terminal_create', 'terminal_read', 'terminal_write', 'terminal_resize', 'terminal_close', 'terminal_font',
     'git_status', 'git_stage', 'git_unstage', 'git_commit', 'git_pull', 'git_push', 'git_revert',
     'git_diff', 'git_diff_all', 'git_log', 'git_show', 'git_branches', 'git_checkout',
@@ -161,7 +204,11 @@ try {
     check(`tool ${expected} registered`, names.includes(expected));
   }
 
-  for (const appOnlyTool of ['search_code', 'replace_in_files', 'revert_replace']) {
+  for (const appOnlyTool of [
+    'search_code', 'replace_in_files', 'revert_replace',
+    'lsp_status', 'lsp_install_server', 'lsp_sync', 'lsp_document_symbols', 'lsp_definition',
+    'lsp_references', 'lsp_hover', 'lsp_diagnostics',
+  ]) {
     const tool = tools.find((t) => t.name === appOnlyTool);
     check(`${appOnlyTool} stays app-only`,
       JSON.stringify(tool?._meta?.ui?.visibility) === JSON.stringify(['app']));
@@ -671,6 +718,180 @@ try {
     }
   }
 
+  console.log('\nLSP outline, navigation and diagnostics');
+  {
+    const lspSample = path.join(projectA, 'src', 'lsp-sample.ts');
+    const otherTs = path.join(projectA, 'src', 'other.ts');
+    const demoPy = path.join(projectA, 'src', 'demo.py');
+    const guideMd = path.join(projectA, 'src', 'lsp-guide.md');
+
+    const statusAll = (await client.callTool({ name: 'lsp_status', arguments: {} })).structuredContent;
+    check('lsp_status detects typescript server from env',
+      statusAll?.languages?.typescript?.available === true && statusAll.languages.typescript.source === 'env',
+      JSON.stringify(statusAll?.languages?.typescript));
+    check('lsp_status reports install hints',
+      String(statusAll?.languages?.typescript?.installHint || '').includes('typescript-language-server')
+      && String(statusAll?.languages?.python?.installHint || '').includes('pyright'));
+    check('lsp_status marks installable languages',
+      statusAll?.languages?.vue?.installable === true
+      && statusAll?.languages?.go?.installable === true
+      && statusAll?.languages?.rust?.installable === true);
+    const tsStatus = (await client.callTool({ name: 'lsp_status', arguments: { abs: lspSample } })).structuredContent;
+    check('lsp_status identifies typescript file',
+      tsStatus?.file?.supportedLsp === true && tsStatus.file.key === 'typescript' && tsStatus.file.languageId === 'typescript');
+    const pyStatus = (await client.callTool({ name: 'lsp_status', arguments: { abs: demoPy } })).structuredContent;
+    check('lsp_status identifies python file', pyStatus?.file?.key === 'python');
+
+    const sampleText = 'export function sampleFn() {\n  return 1;\n}\nexport class SampleClass {}\n';
+    const outline = (await client.callTool({
+      name: 'lsp_document_symbols',
+      arguments: { abs: lspSample, text: sampleText },
+    })).structuredContent;
+    check('lsp_document_symbols uses LSP when available',
+      outline?.lsp === true && outline?.source === 'lsp'
+      && outline.symbols.map((s) => s.name).join(',') === 'sampleFn,SampleClass',
+      JSON.stringify(outline));
+    check('outline result carries language and install metadata',
+      outline?.language === 'typescript'
+      && outline?.languageLabel === 'TypeScript / JavaScript'
+      && outline?.installable === true,
+      JSON.stringify({ language: outline?.language, label: outline?.languageLabel, installable: outline?.installable }));
+
+    const mdOutline = (await client.callTool({
+      name: 'lsp_document_symbols',
+      arguments: { abs: guideMd, text: '# Sample Heading\n\n## Details\n' },
+    })).structuredContent;
+    check('lsp_document_symbols falls back to built-in outline',
+      mdOutline?.lsp === false && mdOutline?.source === 'fallback'
+      && mdOutline?.installable === false
+      && mdOutline.symbols.some((s) => s.name === 'Sample Heading' && s.kind === 'heading'),
+      JSON.stringify(mdOutline));
+
+    const pyOutline = (await client.callTool({
+      name: 'lsp_document_symbols',
+      arguments: { abs: demoPy, text: 'class Demo:\n    def run(self):\n        return 1\n' },
+    })).structuredContent;
+    check('missing language server degrades to fallback outline with install hint',
+      pyOutline?.lsp === false && pyOutline?.source === 'fallback'
+      && String(pyOutline?.installHint || '').includes('pyright')
+      && pyOutline?.language === 'python'
+      && pyOutline?.languageLabel === 'Python'
+      && pyOutline?.installable === true
+      && pyOutline.symbols.some((s) => s.name === 'Demo' && s.children.some((c) => c.name === 'run')),
+      JSON.stringify(pyOutline));
+
+    const dirtyText = 'export function sampleFn() {\n  // DIRTY_MARKER\n  return 1;\n}\n';
+    const syncOpen = (await client.callTool({
+      name: 'lsp_sync',
+      arguments: { abs: lspSample, action: 'open', text: dirtyText },
+    })).structuredContent;
+    check('lsp_sync open reaches language server', syncOpen?.lsp === true, JSON.stringify(syncOpen));
+
+    const hoverDirty = (await client.callTool({
+      name: 'lsp_hover',
+      arguments: { abs: lspSample, line: 2, column: 3 },
+    })).structuredContent;
+    check('lsp_hover reflects unsaved editor buffer',
+      hoverDirty?.lsp === true && hoverDirty?.hover?.text === `len=${dirtyText.length} dirty=yes`,
+      JSON.stringify(hoverDirty));
+
+    const changedText = 'export function sampleFn() {\n  return 1;\n}\n';
+    const syncChange = (await client.callTool({
+      name: 'lsp_sync',
+      arguments: { abs: lspSample, action: 'change', text: changedText },
+    })).structuredContent;
+    check('lsp_sync change reaches language server', syncChange?.lsp === true);
+    const hoverClean = (await client.callTool({
+      name: 'lsp_hover',
+      arguments: { abs: lspSample, line: 1, column: 3, text: changedText },
+    })).structuredContent;
+    check('lsp_hover updates after buffer change',
+      hoverClean?.lsp === true && hoverClean?.hover?.text === `len=${changedText.length} dirty=no`,
+      JSON.stringify(hoverClean));
+
+    const definition = (await client.callTool({
+      name: 'lsp_definition',
+      arguments: { abs: lspSample, line: 1, column: 3, text: changedText },
+    })).structuredContent;
+    check('lsp_definition returns cross-file location',
+      definition?.lsp === true && definition.locations?.length === 1
+      && definition.locations[0].abs === otherTs
+      && definition.locations[0].line === 1
+      && String(definition.locations[0].text || '').includes('targetSymbol'),
+      JSON.stringify(definition));
+
+    const references = (await client.callTool({
+      name: 'lsp_references',
+      arguments: { abs: lspSample, line: 1, column: 3, text: changedText },
+    })).structuredContent;
+    check('lsp_references returns locations across files',
+      references?.lsp === true && references.references?.length === 2
+      && references.references.some((loc) => loc.abs === otherTs),
+      JSON.stringify(references));
+
+    const mdHover = (await client.callTool({
+      name: 'lsp_hover',
+      arguments: { abs: guideMd, line: 1, column: 1 },
+    })).structuredContent;
+    check('lsp_hover reports unavailable for non-LSP language',
+      mdHover?.lsp === false && mdHover?.hover === null);
+
+    const errorText = 'export function sampleFn() {\n  ERR_TOKEN\n  return 1;\n}\n';
+    await client.callTool({ name: 'lsp_sync', arguments: { abs: lspSample, action: 'change', text: errorText } });
+    const diag = (await client.callTool({
+      name: 'lsp_diagnostics',
+      arguments: { abs: lspSample, text: errorText, waitMs: 1200 },
+    })).structuredContent;
+    check('lsp_diagnostics returns error from server',
+      diag?.lsp === true && diag.diagnostics?.length >= 1
+      && diag.diagnostics[0].severity === 'error'
+      && String(diag.diagnostics[0].message).includes('mock error token')
+      && diag.diagnostics[0].line === 2,
+      JSON.stringify(diag));
+    const allDiag = (await client.callTool({ name: 'lsp_diagnostics', arguments: { all: true } })).structuredContent;
+    check('lsp_diagnostics all aggregates published diagnostics',
+      allDiag?.diagnostics?.some((d) => d.abs === lspSample && d.severity === 'error'),
+      JSON.stringify(allDiag));
+
+    const cleanText = 'export function sampleFn() {\n  return 1;\n}\n';
+    await client.callTool({ name: 'lsp_sync', arguments: { abs: lspSample, action: 'change', text: cleanText } });
+    const diagClean = (await client.callTool({
+      name: 'lsp_diagnostics',
+      arguments: { abs: lspSample, text: cleanText, waitMs: 1200 },
+    })).structuredContent;
+    check('lsp_diagnostics clears after fix',
+      diagClean?.lsp === true && diagClean.diagnostics?.length === 0,
+      JSON.stringify(diagClean));
+
+    const saveRes = (await client.callTool({
+      name: 'lsp_sync',
+      arguments: { abs: lspSample, action: 'save', text: cleanText },
+    })).structuredContent;
+    check('lsp_sync save accepted', saveRes?.lsp === true);
+    const closeRes = (await client.callTool({
+      name: 'lsp_sync',
+      arguments: { abs: lspSample, action: 'close' },
+    })).structuredContent;
+    check('lsp_sync close accepted', closeRes?.lsp === true);
+
+    const outsideLsp = path.join(fakeHome, 'outside-lsp.ts');
+    await writeFile(outsideLsp, 'export const x = 1;\n', 'utf8');
+    check('lsp_status blocks paths outside projects',
+      (await client.callTool({ name: 'lsp_status', arguments: { abs: outsideLsp } })).isError === true);
+    check('lsp_sync blocks paths outside projects',
+      (await client.callTool({ name: 'lsp_sync', arguments: { abs: outsideLsp, action: 'open', text: 'x' } })).isError === true);
+    check('lsp_hover blocks paths outside projects',
+      (await client.callTool({ name: 'lsp_hover', arguments: { abs: outsideLsp, line: 1, column: 1 } })).isError === true);
+    check('lsp_install_server rejects unsupported files',
+      (await client.callTool({ name: 'lsp_install_server', arguments: { abs: guideMd } })).isError === true);
+    check('lsp_install_server rejects a mismatched language',
+      (await client.callTool({ name: 'lsp_install_server', arguments: { abs: lspSample, language: 'rust' } })).isError === true);
+    check('lsp_install_server reports an already available server',
+      (await client.callTool({ name: 'lsp_install_server', arguments: { abs: lspSample, language: 'typescript' } })).structuredContent?.alreadyInstalled === true);
+    check('lsp_install_server blocks paths outside projects',
+      (await client.callTool({ name: 'lsp_install_server', arguments: { abs: outsideLsp, language: 'typescript' } })).isError === true);
+  }
+
   console.log('\nRead / save via absolute path');
   const readResult = (await client.callTool({ name: 'read_file', arguments: { abs: readmePath } })).structuredContent;
   check('reads content', readResult.content === '# Project A\n');
@@ -912,6 +1133,172 @@ try {
   check('client_diag writes log', diag?.ok === true && Boolean(diag.path));
   const diagLines = (await readFile(path.join(dataDir, 'diag.jsonl'), 'utf8')).trim().split('\n');
   check('client_diag line is json', JSON.parse(diagLines.at(-1)).kind === 'test');
+
+  console.log('\nBundled language servers');
+  {
+    const fakeBin = path.join(dataDir, 'fake-bin');
+    await mkdir(fakeBin, { recursive: true });
+    // A fake gopls on PATH must not be discovered: plugin no longer sniffs PATH.
+    await writeFile(
+      path.join(fakeBin, process.platform === 'win32' ? 'gopls.cmd' : 'gopls'),
+      'echo fake\n',
+      'utf8',
+    );
+    const realEnv = {
+      ...process.env,
+      USERPROFILE: fakeHome,
+      HOME: fakeHome,
+      SIDEBENCH_DATA_DIR: dataDir,
+      PATH: fakeBin,
+      Path: fakeBin,
+    };
+    delete realEnv.SIDEBENCH_LSP_TYPESCRIPT;
+    delete realEnv.SIDEBENCH_LSP_PYTHON;
+
+    const realClient = new Client({ name: 'test-real-lsp', version: '1.0.0' }, { capabilities: {} });
+    const realTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [serverPath],
+      cwd: pluginRoot,
+      env: realEnv,
+    });
+    try {
+      await realClient.connect(realTransport);
+      const bundledStatus = (await realClient.callTool({ name: 'lsp_status', arguments: {} })).structuredContent;
+      check('bundled TypeScript server detected without PATH',
+        bundledStatus?.languages?.typescript?.available === true
+        && bundledStatus?.languages?.typescript?.source === 'bundled'
+        && bundledStatus?.tsserverDetected === true
+        && bundledStatus?.tsserver?.source === 'bundled',
+        JSON.stringify(bundledStatus?.languages?.typescript));
+      check('bundled Python server detected without PATH',
+        bundledStatus?.languages?.python?.available === true
+        && bundledStatus?.languages?.python?.source === 'bundled',
+        JSON.stringify(bundledStatus?.languages?.python));
+      check('PATH binaries are ignored',
+        bundledStatus?.languages?.go?.available === false,
+        JSON.stringify(bundledStatus?.languages?.go));
+
+      const crossA = path.join(projectA, 'src', 'cross-a.ts');
+      const crossB = path.join(projectA, 'src', 'cross-b.ts');
+      const crossAText = await readFile(crossA, 'utf8');
+      const realDef = (await realClient.callTool({
+        name: 'lsp_definition',
+        arguments: { abs: crossA, line: 4, column: 12, text: crossAText },
+      })).structuredContent;
+      check('bundled TypeScript resolves cross-file definition with target closed',
+        realDef?.lsp === true
+        && realDef.locations?.length === 1
+        && String(realDef.locations[0].abs).toLowerCase() === crossB.toLowerCase()
+        && realDef.locations[0].line === 1
+        && String(realDef.locations[0].text || '').includes('computeValue'),
+        JSON.stringify(realDef));
+    } finally {
+      await realClient.close();
+    }
+  }
+
+  console.log('\nOne-click language server install');
+  {
+    const fakePluginRoot = path.join(dataDir, 'fake-plugin');
+    const fakePluginRootMissing = path.join(dataDir, 'fake-plugin-missing');
+    const fakeNpmCli = path.join(dataDir, 'fake-npm-cli.mjs');
+    await writeFile(fakeNpmCli, [
+      "import { mkdirSync, writeFileSync } from 'node:fs';",
+      "import path from 'node:path';",
+      "const args = process.argv.slice(2);",
+      "if (process.env.FAKE_NPM_FAIL === '1') { process.stderr.write('fake npm failure\\n'); process.exit(1); }",
+      "if (args.includes('@vue/language-server@2.2.12')) {",
+      "  const target = path.join(process.cwd(), 'node_modules', '@vue', 'language-server', 'bin', 'vue-language-server.js');",
+      "  mkdirSync(path.dirname(target), { recursive: true });",
+      "  writeFileSync(target, '// fake vue server\\n');",
+      "}",
+      "process.exit(0);",
+    ].join('\n'), 'utf8');
+    const fakeGo = path.join(dataDir, 'fake-go.mjs');
+    await writeFile(fakeGo, [
+      "import { mkdirSync, writeFileSync } from 'node:fs';",
+      "import path from 'node:path';",
+      "const args = process.argv.slice(2);",
+      "const gobin = path.join(process.cwd(), 'fake-go-bin');",
+      "if (args[0] === 'env' && args[1] === 'GOBIN') { process.stdout.write(gobin); process.exit(0); }",
+      "if (args[0] === 'env' && args[1] === 'GOPATH') { process.stdout.write(path.join(process.cwd(), 'fake-gopath')); process.exit(0); }",
+      "if (args[0] === 'install') {",
+      "  mkdirSync(gobin, { recursive: true });",
+      "  writeFileSync(path.join(gobin, process.platform === 'win32' ? 'gopls.exe' : 'gopls'), 'fake gopls\\n');",
+      "  process.exit(0);",
+      "}",
+      "process.exit(1);",
+    ].join('\n'), 'utf8');
+    const fakeRustup = path.join(dataDir, 'fake-rustup.mjs');
+    await writeFile(fakeRustup, [
+      "import { mkdirSync, writeFileSync } from 'node:fs';",
+      "import path from 'node:path';",
+      "const args = process.argv.slice(2);",
+      "if (args[0] === 'component' && args[1] === 'add' && args[2] === 'rust-analyzer') process.exit(0);",
+      "if (args[0] === 'which' && args[1] === 'rust-analyzer') {",
+      "  const bin = path.join(process.cwd(), 'fake-rust-bin', process.platform === 'win32' ? 'rust-analyzer.exe' : 'rust-analyzer');",
+      "  mkdirSync(path.dirname(bin), { recursive: true });",
+      "  writeFileSync(bin, 'fake rust-analyzer\\n');",
+      "  process.stdout.write(bin + '\\n');",
+      "  process.exit(0);",
+      "}",
+      "process.exit(1);",
+    ].join('\n'), 'utf8');
+
+    check('installable languages include optional servers',
+      ['typescript', 'python', 'vue', 'go', 'rust'].every((key) => isInstallableLanguage(key))
+      && isInstallableLanguage('markdown') === false);
+
+    const vueInstall = await installLanguageServer({
+      language: 'vue',
+      pluginRoot: fakePluginRoot,
+      npmCli: fakeNpmCli,
+    });
+    const vueTarget = path.join(fakePluginRoot, 'node_modules', '@vue', 'language-server', 'bin', 'vue-language-server.js');
+    check('vue one-click install writes language server into plugin',
+      vueInstall.ok === true && (await stat(vueTarget)).isFile(),
+      JSON.stringify(vueInstall));
+
+    const vueFail = await installLanguageServer({
+      language: 'vue',
+      pluginRoot: fakePluginRoot,
+      npmCli: fakeNpmCli,
+      env: { FAKE_NPM_FAIL: '1' },
+    });
+    check('one-click install surfaces command failure',
+      vueFail.ok === false && String(vueFail.message || '').includes('fake npm failure'),
+      JSON.stringify(vueFail));
+
+    const goInstall = await installLanguageServer({
+      language: 'go',
+      pluginRoot: fakePluginRoot,
+      goBin: fakeGo,
+    });
+    const goExe = process.platform === 'win32' ? 'gopls.exe' : 'gopls';
+    check('go one-click install copies gopls into plugin bin',
+      goInstall.ok === true && (await stat(path.join(fakePluginRoot, 'bin', goExe))).isFile(),
+      JSON.stringify(goInstall));
+
+    const rustInstall = await installLanguageServer({
+      language: 'rust',
+      pluginRoot: fakePluginRoot,
+      rustupBin: fakeRustup,
+    });
+    const rustExe = process.platform === 'win32' ? 'rust-analyzer.exe' : 'rust-analyzer';
+    check('rust one-click install copies rust-analyzer into plugin bin',
+      rustInstall.ok === true && (await stat(path.join(fakePluginRoot, 'bin', rustExe))).isFile(),
+      JSON.stringify(rustInstall));
+
+    const missingGo = await installLanguageServer({
+      language: 'go',
+      pluginRoot: fakePluginRootMissing,
+      goBin: path.join(dataDir, 'missing-go-tool'),
+    });
+    check('missing toolchain reports a friendly install error',
+      missingGo.ok === false && String(missingGo.message || '').includes('Go 工具链'),
+      JSON.stringify(missingGo));
+  }
 
 
 } finally {

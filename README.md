@@ -34,6 +34,13 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 - **搜索与替换**：双击 `Shift` 打开「文件 + 代码」搜索，可在「当前项目 / 所有项目」间切换；
   支持区分大小写（默认智能大小写）、全字匹配、正则与包含/排除 glob；支持单条、按文件与全部替换，
   全部替换前会确认受影响文件与命中数，写前校验哈希并生成可一键撤回的快照。
+- **代码大纲与语言服务（LSP）**：编辑器内可收起的「大纲 / 问题」抽屉，点击符号或问题即可跳转；
+  `Ctrl+Shift+O` 呼出快速符号跳转。插件内置常用语言服务器（JS/TS 的 `typescript-language-server` + TypeScript 5，
+  Python 的 Pyright），无需全局安装或扫描系统 `PATH`；项目自身装有对应语言服务器时优先使用，也可通过
+  `SIDEBENCH_LSP_<LANGUAGE>` 覆盖。支持转到定义（`F12` / `Ctrl+Click`，未打开的目标文件会自动加载）、
+  查找引用（`Shift+F12`）、悬停信息、文档大纲与诊断；Vue、Go、Rust 等可选语言未安装服务器时自动降级为内置单文件大纲，
+  并在大纲状态栏提供「一键安装」按钮（Vue 安装 `@vue/language-server` 到插件，Go / Rust 通过 `go install` / `rustup`
+  安装并存入插件目录）；未保存的编辑内容也会实时同步给语言服务器。
 - **外观设置**：界面/代码字体、字号、密度、明暗主题（默认跟随 Antigravity）、编辑器与终端选项，
   每一项都能单独恢复默认。
 - **对 Agent 友好**：`open_editor`、`load_all`、`read_file`、`read_image`、`save_file`、`create_file`、
@@ -50,19 +57,19 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ### 方式一：安装包（推荐）
 
-1. 下载 [antigravity-sidebench-0.1.6-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.6/antigravity-sidebench-0.1.6-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
+1. 下载 [antigravity-sidebench-0.1.7-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.7/antigravity-sidebench-0.1.7-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
 2. 解压到 Antigravity 插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层）：
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.6-plugin.zip" .
+   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.7-plugin.zip" .
    cd antigravity-sidebench
    npm install --omit=dev
    ```
 
    macOS/Linux 用 `unzip` 解压，插件目录是 `~/.gemini/config/plugins`。压缩包不在「下载」目录时，
    把 `Expand-Archive` 那一行的路径换成实际位置。
-   `--omit=dev` 只装终端用的原生依赖（约 8 MB），不需要构建，也不需要官网和编辑器源码。
+   `--omit=dev` 安装终端原生依赖与内置语言服务器（约 50 MB），不需要构建，也不需要官网和编辑器源码。
 
 3. 重启 Antigravity，打开 **Customizations → Plugins**，启用 **antigravity-sidebench**。
 4. 启动 MCP 服务器 `antigravity-sidebench_editor`（前缀来自插件目录名）。
@@ -111,6 +118,8 @@ npm run install-plugin
 | 切换项目 | 顶栏项目选择器（数字为待提交改动数） |
 | 打开文件 | 点击文件树，或 `Ctrl+P` |
 | 搜索文件与代码 | 双击 `Shift`（需面板或编辑器有焦点），可在「当前项目 / 所有项目」间切换，结果分「全部 / 文件 / 代码」，`Tab` 切换；支持匹配选项与全局替换 |
+| 代码大纲 / 问题 | 编辑器顶栏的大纲按钮与错误/警告计数，或 `Ctrl+Shift+O` 快速跳转符号；点击符号或问题跳转 |
+| 转到定义 / 查找引用 | `F12`（或 `Ctrl+Click`）/ `Shift+F12`，悬停查看类型与文档 |
 | 保存 | `Ctrl+S` 或顶栏 **保存** |
 | 新建文件 | 顶栏 **新建文件** |
 | 预览 | 编辑器上方右侧的「源码 / 预览」切换 |
@@ -130,7 +139,8 @@ npm run install-plugin
 - Linux：`${XDG_CONFIG_HOME:-~/.config}/antigravity-sidebench/settings.json`
 
 可用环境变量 `SIDEBENCH_DATA_DIR` 指定其它目录。`localStorage` 仅作同会话缓存，因为面板 iframe
-内的同源存储并不总是可用。
+内的同源存储并不总是可用。各语言的 LSP 启动命令可用 `SIDEBENCH_LSP_<LANGUAGE>`（如
+`SIDEBENCH_LSP_TYPESCRIPT`、`SIDEBENCH_LSP_PYTHON`）覆盖为自定义可执行文件或脚本路径。
 
 ## 安全边界
 
@@ -141,6 +151,7 @@ npm run install-plugin
 - 全局替换写入前会逐文件校验内容哈希：搜索后被外部修改的文件会跳过并报告，替换后保留回滚快照，撤回时同样校验文件是否再次被改动。
 - `Ctrl+P` 与双击 `Shift` 的索引只收录源码：`node_modules`、`.git`、`dist`、`build`、虚拟环境等依赖与构建目录整棵跳过（文件树仍完整显示）；需要连依赖一起搜索时，启动前设 `SIDEBENCH_INDEX_ALL=1`。
 - README 中的外部图片由本地 MCP 服务代取（仅 http/https、单体 5 MB 以内），并拒绝本地与私有网络地址；面板本身不直接联网。
+- LSP 语言服务器由本地 MCP 服务按需启动，内置的常用语言服务器随插件依赖安装，不再扫描系统 `PATH`；面板不直接创建进程，未安装语言服务器时自动降级为内置单文件大纲，并可在状态栏一键安装可选服务器（由本地 MCP 服务执行安装），不影响编辑与保存。
 - 终端以你的用户身份和完整 shell 权限运行，在其中的操作等同于在本机任何终端里的操作。
 
 ## 字体

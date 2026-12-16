@@ -1,8 +1,11 @@
 ﻿/* Load editor contributions (suggest widget, core commands, etc.) — editor.api alone has NO autocomplete UI. */
 import 'monaco-editor/esm/vs/editor/editor.all.js';
+import 'monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneGotoSymbolQuickAccess.js';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { registerKeywordCompletion, bindEditorCommands } from './monaco-extras.js';
 import { getEditorOptions, resolvedCodeFontSize, hostBaseFontSize } from './settings.js';
+
+export { monaco };
 
 registerKeywordCompletion();
 

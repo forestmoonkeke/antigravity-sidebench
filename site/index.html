@@ -76,7 +76,7 @@
     <a class="brand" href="#top">
       <svg class="ic brand-mark" aria-hidden="true"><use href="#i-logo"/></svg>
       <span class="brand-name">antigravity-sidebench</span>
-      <span class="brand-version">0.1.6</span>
+      <span class="brand-version">0.1.7</span>
     </a>
     <nav class="site-nav" aria-label="Primary">
       <a href="#features" data-i18n="nav.features">Features</a>
@@ -222,7 +222,7 @@
       <li class="feature">
         <svg class="ic feature-icon" aria-hidden="true"><use href="#i-file-code"/></svg>
         <h3 data-i18n="f3.title">An editor that checks first</h3>
-        <p data-i18n="f3.body">Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing.</p>
+        <p data-i18n="f3.body">Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing. The Outline / Problems drawer surfaces LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation.</p>
       </li>
       <li class="feature">
         <svg class="ic feature-icon" aria-hidden="true"><use href="#i-git-compare"/></svg>
@@ -259,12 +259,12 @@
         <li>
           <h3 data-i18n="install.s1.title">Download the package</h3>
           <p data-i18n="install.s1.body">The panel inside is already built, so there is nothing to compile on your machine and no source archive to fetch.</p>
-          <a class="button button-primary install-button" href="https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.6/antigravity-sidebench-0.1.6-plugin.zip">
+          <a class="button button-primary install-button" href="https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.7/antigravity-sidebench-0.1.7-plugin.zip">
             <svg class="ic ic-sm" aria-hidden="true"><use href="#i-download"/></svg>
             <span class="install-button-text">
               <span data-i18n="install.s1.download">Download the latest version</span>
               <span class="install-button-meta">
-                <span class="install-file-name">antigravity-sidebench-0.1.6-plugin.zip</span>
+                <span class="install-file-name">antigravity-sidebench-0.1.7-plugin.zip</span>
                 <span class="install-file-sep" aria-hidden="true">·</span>
                 <span class="install-file-info" data-i18n="install.s1.size">3.7 MB</span>
               </span>
@@ -276,7 +276,7 @@
           <p data-i18n="install.s2.body">The archive already carries the plugin folder, so unzipping here puts it in place. If the file landed somewhere else, change the path in the second line.</p>
           <div class="cmd-holder">
             <pre class="cmd cmd-block" id="install-unzip"><code>cd $HOME\.gemini\config\plugins
-Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.6-plugin.zip" .</code></pre>
+Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.7-plugin.zip" .</code></pre>
             <button class="copy-icon" type="button" data-copy-target="install-unzip">
               <svg class="ic ic-sm" aria-hidden="true"><use href="#i-copy"/></svg>
               <span class="sr-only" data-i18n="copy.action">Copy the install commands</span>
@@ -287,7 +287,7 @@ Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.6-plugin.zip" .</code>
         </li>
         <li>
           <h3 data-i18n="install.s3.title">Install the runtime dependency</h3>
-          <p data-i18n="install.s3.body">Only the native dependency the terminal needs, about 8 MB. No build toolchain, no editor or site sources.</p>
+          <p data-i18n="install.s3.body">Installs the native terminal binding and the bundled language servers (TypeScript and Pyright), about 50 MB. No build toolchain, no editor or site sources.</p>
           <div class="cmd-holder">
             <pre class="cmd cmd-block" id="install-deps"><code>cd antigravity-sidebench
 npm install --omit=dev</code></pre>
@@ -310,7 +310,7 @@ npm install --omit=dev</code></pre>
   <section class="section wrap" id="keys">
     <div class="section-head">
       <p class="eyebrow" data-i18n="keys.eyebrow">Keys</p>
-      <h2 data-i18n="keys.title">Three shortcuts do most of the work.</h2>
+      <h2 data-i18n="keys.title">Four shortcuts do most of the work.</h2>
     </div>
     <dl class="keys">
       <div class="key-row">
@@ -320,6 +320,10 @@ npm install --omit=dev</code></pre>
       <div class="key-row">
         <dt><kbd>Shift</kbd><kbd>Shift</kbd></dt>
         <dd data-i18n="keys.shift">Search and replace across files, in the current project or all projects.</dd>
+      </div>
+      <div class="key-row">
+        <dt><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>O</kbd></dt>
+        <dd data-i18n="keys.outline">Jump to a symbol in the current file (F12 definition, Shift+F12 references).</dd>
       </div>
       <div class="key-row">
         <dt><kbd>Ctrl</kbd><kbd>S</kbd></dt>
