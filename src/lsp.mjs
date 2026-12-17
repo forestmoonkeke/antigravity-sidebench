@@ -18,15 +18,15 @@ const LSP_REQUEST_TIMEOUT_MS = 12_000;
 const DIAGNOSTICS_WAIT_MAX_MS = 2_000;
 const FAILURE_CACHE_TTL_MS = 15_000;
 
-/** Plugin root node_modules (works in dev `src/lsp.mjs` and bundled `dist/server.mjs`). */
+/** Plugin-root node_modules: language servers installed on demand via one-click install. */
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BUNDLED_NODE_MODULES = path.join(PLUGIN_ROOT, 'node_modules');
+const PLUGIN_NODE_MODULES = path.join(PLUGIN_ROOT, 'node_modules');
 const PLUGIN_BIN_DIR = path.join(PLUGIN_ROOT, 'bin');
 
 const LANGUAGE_DEFS = {
   typescript: {
     label: 'TypeScript / JavaScript',
-    installHint: '点击大纲面板的「一键安装」恢复内置 typescript-language-server，或设置 SIDEBENCH_LSP_TYPESCRIPT',
+    installHint: '点击大纲面板的「一键安装」安装 typescript-language-server，或设置 SIDEBENCH_LSP_TYPESCRIPT',
     candidates: [
       {
         name: 'typescript-language-server',
@@ -48,7 +48,7 @@ const LANGUAGE_DEFS = {
   },
   python: {
     label: 'Python',
-    installHint: '点击大纲面板的「一键安装」恢复内置 pyright，或设置 SIDEBENCH_LSP_PYTHON',
+    installHint: '点击大纲面板的「一键安装」安装 pyright，或设置 SIDEBENCH_LSP_PYTHON',
     candidates: [
       {
         name: 'pyright-langserver',
@@ -228,8 +228,8 @@ function hasBinExtension(name) {
 }
 
 /**
- * Locate an executable only inside project folders and the plugin's bundled
- * dependencies — never by scanning the user's PATH.
+ * Locate an executable only inside project folders and servers installed into
+ * the plugin — never by scanning the user's PATH.
  */
 function findExecutable(name, roots, projectExecs = []) {
   for (const root of roots) {
@@ -248,8 +248,8 @@ function findExecutable(name, roots, projectExecs = []) {
     }
   }
   for (const bin of binNames) {
-    const full = path.join(BUNDLED_NODE_MODULES, '.bin', bin);
-    if (isFile(full)) return { file: full, source: 'bundled-bin' };
+    const full = path.join(PLUGIN_NODE_MODULES, '.bin', bin);
+    if (isFile(full)) return { file: full, source: 'plugin-bin' };
   }
   for (const bin of binNames) {
     const full = path.join(PLUGIN_BIN_DIR, bin);
@@ -262,18 +262,18 @@ function needsShell(file) {
   return process.platform === 'win32' && /\.(cmd|bat)$/i.test(String(file || ''));
 }
 
-/** Locate tsserver from the opened project or the plugin's bundled TypeScript 5. */
+/** Locate tsserver from the opened project or the plugin's on-demand installed TypeScript. */
 function findTsserverPath(roots = []) {
   for (const root of [...new Set((roots || []).filter(Boolean))]) {
     const entry = path.join(root, 'node_modules', 'typescript', 'lib', 'tsserver.js');
     if (isFile(entry)) return { file: entry, source: 'project' };
   }
-  const bundled = path.join(BUNDLED_NODE_MODULES, 'typescript', 'lib', 'tsserver.js');
-  if (isFile(bundled)) return { file: bundled, source: 'bundled' };
+  const installed = path.join(PLUGIN_NODE_MODULES, 'typescript', 'lib', 'tsserver.js');
+  if (isFile(installed)) return { file: installed, source: 'plugin' };
   return null;
 }
 
-/** Resolve the command for a language from env override, project packages or bundled packages. */
+/** Resolve the command for a language from env override, project packages or plugin-installed packages. */
 export function resolveLanguageCommand(key, roots = []) {
   const def = LANGUAGE_DEFS[key];
   if (!def) return null;
@@ -334,20 +334,20 @@ export function resolveLanguageCommand(key, roots = []) {
       }
     }
     if (candidate.projectNodeEntry) {
-      const bundledEntry = path.join(
-        BUNDLED_NODE_MODULES,
+      const pluginEntry = path.join(
+        PLUGIN_NODE_MODULES,
         ...candidate.projectNodeEntry.replace(/^node_modules\//, '').split('/'),
       );
-      if (isFile(bundledEntry)) {
+      if (isFile(pluginEntry)) {
         if (key === 'vue'
-          && isUnsupportedVueServer(path.join(BUNDLED_NODE_MODULES, '@vue', 'language-server'))) {
+          && isUnsupportedVueServer(path.join(PLUGIN_NODE_MODULES, '@vue', 'language-server'))) {
           // fall through to executable lookup / missing state
         } else {
           return withInit({
             command: process.execPath,
-            args: [bundledEntry, ...(candidate.args || [])],
+            args: [pluginEntry, ...(candidate.args || [])],
             shell: false,
-            source: 'bundled',
+            source: 'plugin',
             display: candidate.name,
           });
         }
@@ -1413,7 +1413,7 @@ export function fallbackDocumentSymbols(abs, content) {
 
 /* ----------------------------------------------------------- public API */
 
-/** Detect tsserver from the opened project or the plugin's bundled TypeScript 5. */
+/** Detect tsserver from the opened project or the plugin's on-demand installed TypeScript. */
 function probeTsserver(roots = []) {
   return findTsserverPath(roots);
 }

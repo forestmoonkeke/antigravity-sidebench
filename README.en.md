@@ -14,92 +14,70 @@ English · [简体中文](README.md) · [Website](https://forestmoonkeke.github.
 
 ## Features
 
-- **One tree for all projects** — reads `~/.gemini/config/projects/*.json` and groups every project by
-  name; folders shared by several projects show up under each of them and edit the same files.
-  Folders are read one level at a time as you expand them, so a huge `node_modules` or `.git` costs
-  nothing until you open it.
-- **Monaco editor** — syntax highlighting for js/ts/vue/json/html/css/md, plus py/java/cpp/php/rs/sql
-  and other common text formats; keyword completion, find/replace, optional minimap and ligatures.
-- **Image, SVG and README preview** — png/jpg/gif/webp/bmp/ico/avif images open right in the panel
-  (checkerboard backdrop, click to switch between fit and 1:1); `.svg` and README files render by
-  default with a one-click switch back to source, other Markdown starts in source; relative and
-  remote images inside a README are both shown in place.
-- **Safe manual save** — `Ctrl+S` writes through the local MCP server and verifies a content hash first,
-  so an external change never gets silently overwritten.
-- **Diff and history** — working-tree diffs rendered with diff2html, per-file history and commit views.
-- **Git per folder** — status, stage/unstage, commit, pull/push, revert a single file, diff, log, show,
-  branches and checkout, for each project folder that is a repository.
-- **Integrated terminal** — a real PTY running PowerShell 7 (`pwsh`), with multiple tabs and its own
-  theme/font settings; independent of the agent session.
-- **Quick open** — `Ctrl+P` jumps to any file in the current project, images included.
-- **Search and replace** — double-tap `Shift` for a file-and-code search across the current project or all projects: each
-  hit shows its line and line number, and opening one jumps to it with the match selected. Match options include
-  case-sensitive (smart case by default), whole word, regular expressions and include/exclude globs; replace single hits,
-  one file, or everything with a confirmation of file and hit counts, hash-checked writes and one-click undo. `Esc` closes.
-- **Outline and language services (LSP)** — a collapsible Outline / Problems drawer sits inside the editor and jumps
-  to any symbol or diagnostic on click; `Ctrl+Shift+O` opens the quick symbol picker. Common language servers are
-  bundled as plugin dependencies (TypeScript/JavaScript via `typescript-language-server` + TypeScript 5, Python via
-  Pyright), so there is no global install and no `PATH` sniffing; a server installed in the project takes priority,
-  and `SIDEBENCH_LSP_<LANGUAGE>` can override any language. Go-to-definition (`F12` / `Ctrl+Click`, loading imported
-  files automatically even when closed), find references (`Shift+F12`), hover info, document outline and diagnostics
-  work out of the box; languages without a server fall back to a built-in single-file outline, and optional servers
-  (Vue, Go, Rust) offer a one-click Install button in the Outline status (Vue installs `@vue/language-server` into the
-  plugin; Go / Rust use `go install` / `rustup` and store the server in the plugin). Unsaved edits stay in sync with
-  the server.
-- **Appearance settings** — UI and code fonts, font sizes, density, light/dark theme (follows Antigravity
-  by default), editor and terminal options, each restorable to its default.
-- **Agent-friendly** — `open_editor`, `load_all`, `read_file`, `read_image`, `save_file`, `create_file`,
-  `terminal_*`, `git_*` and `settings_*` tools let the agent do the same work from chat.
+- **One tree for all projects**: reads `~/.gemini/config/projects/*.json` and groups projects by name; a folder shared by several projects appears under each of them and edits the same files. Folders are read one level at a time as you expand them, so huge folders such as `node_modules` cost nothing until opened. Right-click to create, rename, copy path, reveal in file manager or delete, and drag to move files between folders.
+- **Multiple file tabs**: open several files at once in the top tab bar; a single click in the tree opens a preview tab, double-clicking or editing pins it; tab sessions are remembered per project, and tabs close with `Ctrl+W` or a middle click.
+- **Monaco editor**: syntax highlighting for js/ts/vue/json/html/css/md plus py/java/cpp/php/rs/sql and other common text formats, with keyword completion, find/replace, minimap and font ligatures.
+- **Image, SVG and README preview**: png/jpg/gif/webp/bmp/ico/avif images open right in the panel (checkerboard backdrop, click to switch between fit and 1:1); `.svg` and README files render by default with a one-click switch back to source, other Markdown starts in source; relative and remote images inside a README are both shown in place.
+- **Save, diff and Git**: `Ctrl+S` writes through the local MCP server and verifies a content hash first, so an external change never gets silently overwritten; working-tree changes render with diff2html, with per-file history and commit views; each project folder that is a repository has its own status, stage/unstage, commit, pull/push, single-file revert, branches and checkout.
+- **Integrated terminal**: a real PTY running PowerShell 7 (`pwsh`), with multiple tabs and its own theme and font settings, independent of the agent session.
+- **Quick open, search and replace**: `Ctrl+P` jumps to any file in the current project (images included); double-tap `Shift` opens a file-and-code search across the current project or all projects, with case-sensitive (smart case by default), whole-word, regular expression and include/exclude glob options, and single-hit, per-file or replace-all with a confirmation of affected files and hit counts, hash-checked writes and a one-click rollback snapshot.
+- **Outline and language services (LSP)**: a collapsible Outline / Problems drawer sits inside the editor and jumps to any symbol or diagnostic on click; `Ctrl+Shift+O` opens the quick symbol picker. No language server is bundled and `PATH` is never scanned: a server already installed in the project (`node_modules` or a Python virtualenv) is used first, and `SIDEBENCH_LSP_<LANGUAGE>` can override any language. When no server is found, the outline falls back to a built-in single-file parser and the status bar offers a one-click Install button that installs `typescript-language-server` + TypeScript, Pyright or `@vue/language-server` into the plugin on demand (Go / Rust use `go install` / `rustup` and store the binary in the plugin). Go-to-definition (`F12` / `Ctrl+Click`, loading imported files automatically even when closed), find references (`Shift+F12`), hover info, document outline and diagnostics work once a server is available; unsaved edits stay in sync with the server.
+- **Appearance settings**: UI and code fonts, font sizes, density, light/dark theme (follows Antigravity by default), editor and terminal options, each restorable to its default.
+- **Agent-friendly**: `open_editor`, `load_all`, `read_file`, `read_image`, `save_file`, `create_file`, `terminal_*`, `git_*` and `settings_*` tools let the agent do the same work from chat.
 
 ## Requirements
 
-- Antigravity with plugin/MCP-app support
-- Node.js 20 or newer
+- Antigravity with plugin / MCP-app support (desktop app or the Antigravity CLI `agy`)
+- Node.js 20 or newer (required to run the panel and MCP server; `npm` is only needed to build from source or install a language server on demand)
 - PowerShell 7 (`pwsh`) on `PATH` for the terminal tab
 - Git, if you want the source-control features
 
-## Install
+## Installation
 
-### Option 1: prebuilt plugin (recommended)
+### Option 1: Ask your agent to install
 
-1. Download [antigravity-sidebench-0.1.7-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.7/antigravity-sidebench-0.1.7-plugin.zip) — 3.7 MB with the panel already built; it is the only package attached to a release, the source archives are generated by GitHub from the tag.
-2. Unzip it into your Antigravity plugins directory (the archive already contains the `antigravity-sidebench/` folder):
+Copy the paragraph below and send it to the agent in Antigravity:
+
+> Please install the antigravity-sidebench plugin: download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip and unzip it into the Antigravity plugins folder (Windows: `%USERPROFILE%\.gemini\config\plugins`, macOS/Linux: `~/.gemini/config/plugins`), making sure the result is an `antigravity-sidebench` folder containing `plugin.json` and `dist/app.html`. If an older version already exists, overwrite it. Do not run `npm install` or build. When done, remind me to restart Antigravity and enable the plugin.
+
+### Option 2: Prebuilt package (recommended)
+
+The archive already includes the built panel and runtime dependencies — no `npm install` and no build step. Language servers are not bundled; install one on demand from the panel or use the server already installed in your project.
+
+1. Download [antigravity-sidebench-0.1.8-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip) (7.3 MB) and save it to the plugins folder (create the folder if it does not exist): Windows is `%USERPROFILE%\.gemini\config\plugins`, macOS / Linux is `~/.gemini/config/plugins`.
+2. Unzip it into the plugins folder (the archive already contains the `antigravity-sidebench/` folder). If you downloaded it somewhere else, change the file path in the command.
+
+   Windows PowerShell:
 
    ```powershell
-   cd $HOME\.gemini\config\plugins
-   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.7-plugin.zip" .
-   cd antigravity-sidebench
-   npm install --omit=dev
+   Expand-Archive "$HOME\.gemini\config\plugins\antigravity-sidebench-0.1.8-plugin.zip" "$HOME\.gemini\config\plugins" -Force
    ```
 
-   On macOS/Linux unzip it with `unzip`; the plugins directory is `~/.gemini/config/plugins`. If the file landed somewhere else, change the path on the `Expand-Archive` line.
-   `--omit=dev` installs the native terminal binding and the bundled language servers (about 50 MB) — no build step and no site or editor sources.
+   macOS / Linux:
+
+   ```bash
+   unzip -o -q ~/.gemini/config/plugins/antigravity-sidebench-0.1.8-plugin.zip -d ~/.gemini/config/plugins
+   ```
 
 3. Restart Antigravity, open **Customizations → Plugins**, and enable **antigravity-sidebench**.
-4. Start the MCP server `antigravity-sidebench_editor` (the prefix comes from the plugin folder name).
+4. Confirm the MCP server `antigravity-sidebench_editor` is running (the prefix comes from the plugin folder name).
 5. Open the panel from the sidebar, or ask the agent to call `open_editor`.
 
-### Option 2: from source
+Updating: download the new archive and repeat step 2 to overwrite. Uninstalling: disable the plugin in Plugins and delete the plugin folder.
 
-Needs Node.js 20 and the full build toolchain (about 150 MB of dependencies):
+### Option 3: From source
 
-1. Clone the repository into your Antigravity plugins directory:
+The repository does not include the built `dist/`; run `npm install` and `npm run build`:
 
-   ```powershell
-   cd $env:USERPROFILE\.gemini\config\plugins
-   git clone https://github.com/forestmoonkeke/antigravity-sidebench.git
-   cd antigravity-sidebench
-   npm install
-   npm run build
-   ```
+```bash
+cd ~/.gemini/config/plugins
+git clone https://github.com/forestmoonkeke/antigravity-sidebench.git
+cd antigravity-sidebench
+npm install
+npm run build
+```
 
-   On macOS/Linux the plugins directory is `~/.gemini/config/plugins`.
-
-2. Restart Antigravity, open **Customizations → Plugins**, and enable **antigravity-sidebench**.
-3. Start the MCP server `antigravity-sidebench_editor` (the prefix comes from the plugin folder name).
-4. Open the panel from the sidebar, or ask the agent to call `open_editor`.
-
-After changing UI or server code, run `npm run build` again and restart the MCP server.
+After changing code, run `npm run install-plugin` from the repository to build and sync into the plugins folder.
 
 ## Usage
 
@@ -107,18 +85,17 @@ After changing UI or server code, run `npm run build` again and restart the MCP 
 | --- | --- |
 | Switch project | Project selector in the top bar (the number is pending changes) |
 | Open a file | Click it in the tree, or `Ctrl+P` |
-| Search files and code | Double-tap `Shift` (with the panel or editor focused); switch between current and all projects, cycle All / Files / Code with `Tab`, and use match options and global replace |
-| Outline / Problems | Outline button and error / warning counts in the editor chrome, or `Ctrl+Shift+O` for the quick symbol picker; click a symbol or problem to jump |
+| Search files and code | Double-tap `Shift` (with the panel or editor focused) |
+| Outline / Problems | Outline button and error / warning counts in the editor chrome, or `Ctrl+Shift+O` for the quick symbol picker |
 | Definition / references | `F12` (or `Ctrl+Click`) / `Shift+F12`; hover for types and docs |
-| Save | `Ctrl+S` or the **Save** button |
-| New file | **New file** in the top bar |
+| Save / New file | `Ctrl+S` or the **Save** button; **New file** in the top bar |
 | Preview | **Source / Preview** switch at the right of the editor chrome |
 | Diff / history | Tabs above the editor |
 | Git | **Source control** section of the tree |
 | Terminal | **Terminal** tab, then `+` for another session |
 | Settings | Gear icon in the top bar |
 
-The double-tap `Shift` search matches plain substrings with smart case by default (a query with an uppercase letter becomes case-sensitive). Switch between the current project and all projects at the top, and toggle case-sensitive, whole-word, regular expressions or include/exclude globs (such as `src/**/*.ts, !dist/**`). The replace field below the search input supports single-hit, per-file and replace-all; replace-all confirms with affected file and hit counts, skips files changed externally, and keeps a rollback snapshot you can undo from the dialog or toast. One query returns at most 2000 hits — 200 in the first page, with **Load more results** at the bottom. The panel runs in an iframe, so the gesture only reaches it while the panel or the editor has focus.
+The double-tap `Shift` search matches plain substrings with smart case by default (a query with an uppercase letter becomes case-sensitive), and supports case-sensitive, whole-word, regular expressions or include/exclude globs (such as `src/**/*.ts, !dist/**`). The replace field below the search input supports single-hit, per-file and replace-all; replace-all confirms with affected file and hit counts, skips files changed externally, and keeps a rollback snapshot you can undo from the dialog or toast. One query returns at most 2000 hits — 200 in the first page, with more loadable at the bottom. The panel runs in an iframe, so the gesture only reaches it while the panel or the editor has focus.
 
 ## Settings and data
 
@@ -128,60 +105,40 @@ Panel settings are stored by the local MCP server, so they survive restarts:
 - macOS: `~/Library/Application Support/antigravity-sidebench/settings.json`
 - Linux: `${XDG_CONFIG_HOME:-~/.config}/antigravity-sidebench/settings.json`
 
-Set `SIDEBENCH_DATA_DIR` to use a different directory. `localStorage` is only a per-session cache,
-because storage inside the panel iframe is not always available. Override a language's LSP command with
-`SIDEBENCH_LSP_<LANGUAGE>` (such as `SIDEBENCH_LSP_TYPESCRIPT` or `SIDEBENCH_LSP_PYTHON`) pointing to a custom executable or script.
+Set `SIDEBENCH_DATA_DIR` to use a different directory. `localStorage` is only a per-session cache (storage inside the panel iframe is not always available). Override a language's LSP command with `SIDEBENCH_LSP_<LANGUAGE>` (such as `SIDEBENCH_LSP_TYPESCRIPT` or `SIDEBENCH_LSP_PYTHON`) pointing to a custom executable or script.
 
 ## Security model
 
-- All file access happens in the MCP server; the iframe never touches the filesystem.
-- Every path must resolve inside a project folder Antigravity has registered — `..` traversal and paths
-  outside those roots are rejected.
-- Every file appears in the tree, binaries and oversized files included. Opening is limited to UTF-8
-  text up to 8 MB and images up to 10 MB; anything else says it cannot be opened.
-- The tree lists everything — `node_modules`, `.git`, `dist`, `build`, virtualenvs and the rest. Only
-  symlinks are skipped, so nothing in the tree can point outside the project folder.
-- Global replace verifies each file's content hash before writing: files modified externally after the
-  search are skipped and reported, and the rollback snapshot checks the hash again before undoing.
-- The `Ctrl+P` and double-tap `Shift` index only covers source: dependency, build and cache folders
-  (`node_modules`, `.git`, `dist`, `build`, virtualenvs, ...) are skipped as a whole, while the tree still
-  shows them. Set `SIDEBENCH_INDEX_ALL=1` before starting the server to index everything.
-- Remote images referenced by a README are fetched by the local MCP server (http/https only, 5 MB per
-  image) and loopback/private addresses are refused; the panel itself never reaches the network.
-- Language servers are spawned on demand by the local MCP server; common ones ship as plugin dependencies and `PATH` is never scanned. The panel never creates processes. When no server is installed, the outline falls back to the built-in single-file parser and offers a one-click install for optional servers (run by the local MCP server), without blocking editing or saving.
-- The terminal runs with your user account and full shell privileges. Treat commands typed there like
-  commands typed in any other terminal.
+- All file access happens in the MCP server and the iframe never touches the filesystem; every path must resolve inside a project folder Antigravity has registered — `..` traversal and paths outside those roots are rejected.
+- The tree lists everything (`node_modules`, `.git`, `dist`, `build`, virtualenvs, binaries and oversized files included); only symlinks are skipped so nothing can point outside the project folder. The editor opens UTF-8 text up to 8 MB and previews images up to 10 MB.
+- Global replace verifies each file's content hash before writing: files modified externally after the search are skipped and reported, and the rollback snapshot checks the hash again before undoing.
+- The `Ctrl+P` and double-tap `Shift` index only covers source, skipping `node_modules`, `.git`, `dist`, `build`, virtualenvs and the like as a whole (the tree still shows them); set `SIDEBENCH_INDEX_ALL=1` before starting the server to index everything.
+- Remote images referenced by a README are fetched by the local MCP server (http/https only, 5 MB per image) and loopback/private addresses are refused; the panel itself never reaches the network.
+- Language servers are spawned on demand by the local MCP server and `PATH` is never scanned. The panel never creates processes; when no server is installed, the outline falls back to the built-in single-file parser and offers a one-click install on demand, without blocking editing or saving.
+- The terminal runs with your user account and full shell privileges. Treat commands typed there like commands typed in any other terminal.
 
 ## Fonts
 
-The panel self-hosts two open-source fonts, so nothing is fetched from a CDN:
-
-- **Google Sans Flex** for UI text (Latin; CJK falls back to system sans-serif)
-- **Google Sans Code** for the editor, diffs and terminal
-
-Both are licensed under the SIL Open Font License 1.1; see `assets/fonts/OFL-googlesansflex.txt` and
-`assets/fonts/OFL-googlesanscode.txt`. The build inlines the woff2 files into `dist/app.html` as
-base64 because the host CSP blocks external resources.
+The panel self-hosts two open-source fonts, so nothing is fetched from a CDN: **Google Sans Flex** for UI text (Latin; CJK falls back to system sans-serif) and **Google Sans Code** for the editor, diffs and terminal. Both are licensed under the SIL Open Font License 1.1; see `assets/fonts/OFL-googlesansflex.txt` and `assets/fonts/OFL-googlesanscode.txt`. The build inlines the woff2 files into `dist/app.html` as base64 because the host CSP blocks external resources.
 
 ## Development
 
 ```powershell
 npm install
 npm run build   # bundles ui/ + src/ into dist/app.html and dist/server.mjs
+npm run install-plugin  # build and sync into ~/.gemini/config/plugins/antigravity-sidebench
 npm run pack    # writes out/antigravity-sidebench-<version>-plugin.zip (prebuilt plugin)
 npm test        # end-to-end MCP test against a temporary fixture home
 npm run changelog  # after editing CHANGELOG.md, refresh the data both sites read
 ```
 
-When a real project fails to read, drive `dist/server.mjs` from a throwaway script instead of leaving it in
-`scripts/`: a probe without assertions rots silently as the tool surface changes. Anything reusable belongs
-in `scripts/test.mjs`.
+When a real project fails to read, drive `dist/server.mjs` from a throwaway script instead of leaving it in `scripts/`: a probe without assertions rots silently as the tool surface changes. Anything reusable belongs in `scripts/test.mjs`.
 
 Publishing a release:
 
 1. Add a section for the new version to `CHANGELOG.md` (English + 中文), then run `npm run changelog`
 2. Bump `version` in `package.json` and `plugin.json`
-3. Commit, tag `vX.Y.Z` and push — the release workflow reads the changelog, publishes those notes and attaches both the source and the prebuilt plugin zip
+3. Commit, tag `vX.Y.Z` and push — the release workflow reads the changelog, publishes those notes and attaches the source archive and the prebuilt plugin zip
 
 Working on the Liquid Glass site:
 
@@ -213,12 +170,10 @@ antigravity-sidebench/
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep a change focused, run `npm test` before opening a PR,
-and describe the user-visible effect in the PR body.
+Issues and pull requests are welcome. Please keep a change focused, run `npm test` before opening a PR, and describe the user-visible effect in the PR body.
 
 ## License
 
 [MIT](LICENSE) © 2026 forestmoonkeke. The bundled fonts are under the SIL Open Font License 1.1.
 
-antigravity-sidebench is an independent project and is not affiliated with or endorsed by Google.
-Antigravity is a product of Google.
+antigravity-sidebench is an independent project and is not affiliated with or endorsed by Google. Antigravity is a product of Google.

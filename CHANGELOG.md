@@ -4,6 +4,20 @@ Every published version of antigravity-sidebench, newest first. The release
 workflow reads this file, so GitHub releases and both sites stay in sync.
 `npm run changelog` regenerates the site data after an edit.
 
+## 0.1.8 — 2026-12-17
+
+### English
+- The prebuilt plugin package is now fully self-contained (7.3 MB): it includes the production runtime dependency (`@homebridge/node-pty-prebuilt-multiarch` and `node-addon-api`), so unzipping it into the plugins folder is enough — no `npm install` and no build step.
+- Language servers are no longer bundled with the plugin. TypeScript/JavaScript, Python, Vue, Go and Rust servers can be installed on demand from the Outline / Problems status bar or used from the opened project; `PATH` is still never scanned.
+- The file tree right-click menu now matches the project selector menu styling.
+- Installation docs in both READMEs and both sites were rewritten into three paths: ask your Agent to install, install the prebuilt package (Windows / macOS·Linux), or build from source.
+
+### 中文
+- 预构建插件包改为完全自包含（7.3 MB）：打包了生产运行时依赖（`@homebridge/node-pty-prebuilt-multiarch` 与 `node-addon-api`），解压到插件目录即可使用，不再需要 `npm install`，也不需要构建。
+- 插件不再内置语言服务器。TypeScript/JavaScript、Python、Vue、Go、Rust 语言服务器仍可在大纲 / 问题状态栏一键按需安装，或直接使用项目自身已安装的服务器；依旧不扫描系统 `PATH`。
+- 文件树右键菜单样式与项目选择器菜单保持一致。
+- 中英文 README 与两套官网的安装说明重写为三种方式：交给 Agent 安装、安装预构建包（Windows / macOS·Linux）、从源码构建。
+
 ## 0.1.7 — 2026-12-16
 
 ### English

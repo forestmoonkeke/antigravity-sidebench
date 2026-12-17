@@ -14,102 +14,70 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ## 功能
 
-- **多项目统一文件树**：读取 `~/.gemini/config/projects/*.json`，按项目名分组；同一文件夹被多个
-  项目引用时会分别出现在各自项目下，编辑任意一处即同一文件。目录随展开逐层读取，`node_modules`
-  这类大目录在打开前不占开销。
-- **文件树操作**：右键新建文件/文件夹、重命名、复制路径、在资源管理器中显示、删除；支持拖拽移动到其他文件夹。
-- **多文件标签**：顶部标签栏同时打开多个文件；单击树为预览标签，双击或开始编辑后固定；按项目记住标签会话，支持 Ctrl+W / 中键关闭。
-- **Monaco 编辑器**：js/ts/vue/json/html/css/md 以及 py/java/cpp/php/rs/sql 等常见文本格式的语法高亮；
-  支持关键字补全、查找替换、小地图与字体连字。
-- **图片、SVG 与 README 预览**：png/jpg/gif/webp/bmp/ico/avif 图片在面板内直接查看（透明棋盘格、
-  点击切换适应窗口与 1:1）；`.svg` 与 README 默认渲染，可一键切回源码；其他 Markdown 默认源码；
-  README 里的相对与外部图片都会就地显示。
-- **安全的手动保存**：`Ctrl+S` 经由本地 MCP 服务写入，写前校验内容哈希，外部改动不会被静默覆盖。
-- **Diff 与历史**：工作区改动用 diff2html 渲染，可查看单文件历史与提交内容。
-- **按文件夹独立 Git**：每个是仓库的项目文件夹单独识别，支持状态、暂存/取消暂存、提交、拉取/推送、
-  单文件撤销、diff、log、show、分支与切换。
-- **内嵌终端**：真实的 PTY，运行 PowerShell 7（`pwsh`），可开多个标签，主题与字体独立配置，
-  与 Agent 会话无关。
-- **快速打开**：`Ctrl+P` 跳转到当前项目的任意文件（含可预览图片）。
-- **搜索与替换**：双击 `Shift` 打开「文件 + 代码」搜索，可在「当前项目 / 所有项目」间切换；
-  支持区分大小写（默认智能大小写）、全字匹配、正则与包含/排除 glob；支持单条、按文件与全部替换，
-  全部替换前会确认受影响文件与命中数，写前校验哈希并生成可一键撤回的快照。
-- **代码大纲与语言服务（LSP）**：编辑器内可收起的「大纲 / 问题」抽屉，点击符号或问题即可跳转；
-  `Ctrl+Shift+O` 呼出快速符号跳转。插件内置常用语言服务器（JS/TS 的 `typescript-language-server` + TypeScript 5，
-  Python 的 Pyright），无需全局安装或扫描系统 `PATH`；项目自身装有对应语言服务器时优先使用，也可通过
-  `SIDEBENCH_LSP_<LANGUAGE>` 覆盖。支持转到定义（`F12` / `Ctrl+Click`，未打开的目标文件会自动加载）、
-  查找引用（`Shift+F12`）、悬停信息、文档大纲与诊断；Vue、Go、Rust 等可选语言未安装服务器时自动降级为内置单文件大纲，
-  并在大纲状态栏提供「一键安装」按钮（Vue 安装 `@vue/language-server` 到插件，Go / Rust 通过 `go install` / `rustup`
-  安装并存入插件目录）；未保存的编辑内容也会实时同步给语言服务器。
-- **外观设置**：界面/代码字体、字号、密度、明暗主题（默认跟随 Antigravity）、编辑器与终端选项，
-  每一项都能单独恢复默认。
-- **对 Agent 友好**：`open_editor`、`load_all`、`read_file`、`read_image`、`save_file`、`create_file`、
-  `terminal_*`、`git_*`、`settings_*` 等工具，让 Agent 在对话里完成同样的操作。
+- **多项目文件树**：读取 `~/.gemini/config/projects/*.json`，按项目名分组；同一文件夹被多个项目引用时分别出现在各自项目下，编辑任意一处即同一文件。目录随展开逐层读取，`node_modules` 这类大目录打开前不占开销。支持右键新建、重命名、复制路径、在资源管理器中显示、删除，以及拖拽移动。
+- **多文件标签**：顶部标签栏可同时打开多个文件；单击树为预览标签，双击或开始编辑后固定；按项目记住标签会话，支持 `Ctrl+W` / 中键关闭。
+- **Monaco 编辑器**：支持 js/ts/vue/json/html/css/md 以及 py/java/cpp/php/rs/sql 等常见文本格式的语法高亮，带关键字补全、查找替换、小地图与字体连字。
+- **图片、SVG 与 README 预览**：png/jpg/gif/webp/bmp/ico/avif 图片在面板内直接查看（透明棋盘格、点击切换适应窗口与 1:1）；`.svg` 与 README 默认渲染并可一键切回源码，其他 Markdown 默认源码；README 里的相对与外部图片都会就地显示。
+- **保存、Diff 与 Git**：`Ctrl+S` 经由本地 MCP 服务写入，写前校验内容哈希，外部改动不会被静默覆盖；工作区改动用 diff2html 渲染，可查看单文件历史与提交内容；每个是仓库的项目文件夹单独识别，支持状态、暂存/取消暂存、提交、拉取/推送、单文件撤销、分支与切换。
+- **内嵌终端**：真实的 PTY，运行 PowerShell 7（`pwsh`），可开多个标签，主题与字体独立配置，与 Agent 会话无关。
+- **快速打开与搜索替换**：`Ctrl+P` 跳转到当前项目任意文件（含可预览图片）；双击 `Shift` 打开「文件 + 代码」搜索，支持切换当前项目 / 所有项目、区分大小写（默认智能大小写）、全字匹配、正则与包含/排除 glob，支持单条、按文件与全部替换；全部替换前会确认受影响文件与命中数，写前校验哈希并生成可一键撤回的快照。
+- **代码大纲与语言服务（LSP）**：编辑器内可收起的「大纲 / 问题」抽屉，点击符号或问题即可跳转；`Ctrl+Shift+O` 呼出快速符号跳转。不内置语言服务器，也不扫描系统 `PATH`：优先使用项目自身已安装的服务器（项目 `node_modules` 或 Python 虚拟环境），也可用 `SIDEBENCH_LSP_<LANGUAGE>` 覆盖。未检测到服务器时降级为内置单文件大纲，并可在状态栏「一键安装」按需安装 `typescript-language-server` + TypeScript、Pyright、`@vue/language-server` 到插件目录（Go / Rust 分别通过 `go install` / `rustup` 安装并存入插件目录）。支持转到定义（`F12` / `Ctrl+Click`，未打开的目标文件会自动加载）、查找引用（`Shift+F12`）、悬停信息、文档大纲与诊断；未保存的编辑内容会实时同步给语言服务器。
+- **外观设置**：界面/代码字体、字号、密度、明暗主题（默认跟随 Antigravity）、编辑器与终端选项，每一项都能单独恢复默认。
+- **对 Agent 友好**：`open_editor`、`load_all`、`read_file`、`read_image`、`save_file`、`create_file`、`terminal_*`、`git_*`、`settings_*` 等工具，让 Agent 在对话里完成同样的操作。
 
 ## 环境要求
 
-- 支持插件 / MCP App 的 Antigravity
-- Node.js 20 或更高版本
+- 支持插件 / MCP App 的 Antigravity（图形界面或 Antigravity CLI `agy`）
+- Node.js 20 或更高版本（运行面板与 MCP 服务必需；`npm` 仅在从源码构建或一键安装语言服务器时使用）
 - 终端标签需要 `PATH` 中有 PowerShell 7（`pwsh`）
 - 需要源码管理功能时安装 Git
 
 ## 安装
 
-### 方式一：安装包（推荐）
+### 方式一：交给你的 Agent 安装
 
-1. 下载 [antigravity-sidebench-0.1.7-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.7/antigravity-sidebench-0.1.7-plugin.zip)（3.7 MB，包内面板已构建好；Releases 里只放这一个插件包，源码归档由 GitHub 从标签自动生成）。
-2. 解压到 Antigravity 插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层）：
+复制下面这段话发给 Antigravity 里的 Agent：
+
+> 帮我安装 antigravity-sidebench 插件：下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip ，解压到 Antigravity 插件目录（Windows 是 `%USERPROFILE%\.gemini\config\plugins`，macOS/Linux 是 `~/.gemini/config/plugins`），确保得到 `antigravity-sidebench` 目录，里面有 `plugin.json` 和 `dist/app.html`。已有旧版本直接覆盖，不要执行 `npm install` 或构建。装好后提醒我重启 Antigravity 并启用插件。
+
+### 方式二：安装包（推荐）
+
+压缩包已包含构建好的面板和运行依赖，不需要 `npm install`，也不需要构建；语言服务器未内置，需要时可在面板一键安装。
+
+1. 下载 [antigravity-sidebench-0.1.8-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip)（7.3 MB），保存到插件目录（目录不存在就先创建）：Windows 为 `%USERPROFILE%\.gemini\config\plugins`，macOS / Linux 为 `~/.gemini/config/plugins`。
+2. 解压到插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层）。若下载到了别处，把命令里的文件路径改成实际位置。
+
+   Windows PowerShell：
 
    ```powershell
-   cd $HOME\.gemini\config\plugins
-   Expand-Archive "$HOME\Downloads\antigravity-sidebench-0.1.7-plugin.zip" .
-   cd antigravity-sidebench
-   npm install --omit=dev
+   Expand-Archive "$HOME\.gemini\config\plugins\antigravity-sidebench-0.1.8-plugin.zip" "$HOME\.gemini\config\plugins" -Force
    ```
 
-   macOS/Linux 用 `unzip` 解压，插件目录是 `~/.gemini/config/plugins`。压缩包不在「下载」目录时，
-   把 `Expand-Archive` 那一行的路径换成实际位置。
-   `--omit=dev` 安装终端原生依赖与内置语言服务器（约 50 MB），不需要构建，也不需要官网和编辑器源码。
+   macOS / Linux：
+
+   ```bash
+   unzip -o -q ~/.gemini/config/plugins/antigravity-sidebench-0.1.8-plugin.zip -d ~/.gemini/config/plugins
+   ```
 
 3. 重启 Antigravity，打开 **Customizations → Plugins**，启用 **antigravity-sidebench**。
-4. 启动 MCP 服务器 `antigravity-sidebench_editor`（前缀来自插件目录名）。
+4. 确认 MCP 服务器 `antigravity-sidebench_editor` 已启动（前缀来自插件目录名）。
 5. 在侧栏打开面板，或让 Agent 调用 `open_editor`。
 
-### 方式二：从源码
+更新插件：下载新版本压缩包后重复第 2 步覆盖即可。卸载：在 Plugins 中停用并删除插件目录。
 
-需要 Node.js 20 与完整构建工具链（约 150 MB 依赖）：
+### 方式三：从源码
 
-1. 把仓库克隆到 Antigravity 插件目录：
+仓库不包含构建好的 `dist/`，需要 `npm install` 和 `npm run build`：
 
-   ```powershell
-   cd $env:USERPROFILE\.gemini\config\plugins
-   git clone https://github.com/forestmoonkeke/antigravity-sidebench.git
-   cd antigravity-sidebench
-   npm install
-   npm run build
-   ```
-
-   macOS/Linux 的插件目录是 `~/.gemini/config/plugins`。
-
-2. 重启 Antigravity，打开 **Customizations → Plugins**，启用 **antigravity-sidebench**。
-3. 启动 MCP 服务器 `antigravity-sidebench_editor`（前缀来自插件目录名）。
-4. 在侧栏打开面板，或让 Agent 调用 `open_editor`。
-
-在仓库任意目录开发时，改完代码一条命令构建并同步到已安装的插件目录（默认 `%USERPROFILE%\.gemini\config\plugins\antigravity-sidebench`）：
-
-```powershell
-cd D:\path\to\antigravity-sidebench
-npm run install-plugin
+```bash
+cd ~/.gemini/config/plugins
+git clone https://github.com/forestmoonkeke/antigravity-sidebench.git
+cd antigravity-sidebench
+npm install
+npm run build
 ```
 
-- 会先执行 `npm run build`，再覆盖目标目录的 `dist/`、`plugin.json` 等（**不**动已有 `node_modules`，除非你加 `--install-deps`）。
-- 其他路径可设环境变量：`$env:SIDEBENCH_PLUGIN_DIR="C:\custom\path"`。
-
-然后在 Antigravity 里重载窗口或禁用再启用插件即可看效果。
-
-若插件目录就是本仓库克隆，也可在插件目录内 `npm run build` 并重启 MCP。
-
-改过 UI 或服务端代码后，优先用 **`npm run install-plugin`**（或 `npm run build` + 重启 MCP）。
+改完代码后，在仓库目录执行 `npm run install-plugin` 即可构建并同步到插件目录。
 
 ## 使用
 
@@ -117,18 +85,17 @@ npm run install-plugin
 | --- | --- |
 | 切换项目 | 顶栏项目选择器（数字为待提交改动数） |
 | 打开文件 | 点击文件树，或 `Ctrl+P` |
-| 搜索文件与代码 | 双击 `Shift`（需面板或编辑器有焦点），可在「当前项目 / 所有项目」间切换，结果分「全部 / 文件 / 代码」，`Tab` 切换；支持匹配选项与全局替换 |
-| 代码大纲 / 问题 | 编辑器顶栏的大纲按钮与错误/警告计数，或 `Ctrl+Shift+O` 快速跳转符号；点击符号或问题跳转 |
+| 搜索文件与代码 | 双击 `Shift`（需面板或编辑器有焦点） |
+| 代码大纲 / 问题 | 编辑器顶栏的大纲按钮与错误/警告计数，或 `Ctrl+Shift+O` 快速跳转符号 |
 | 转到定义 / 查找引用 | `F12`（或 `Ctrl+Click`）/ `Shift+F12`，悬停查看类型与文档 |
-| 保存 | `Ctrl+S` 或顶栏 **保存** |
-| 新建文件 | 顶栏 **新建文件** |
+| 保存 / 新建文件 | `Ctrl+S` 或顶栏 **保存**；顶栏 **新建文件** |
 | 预览 | 编辑器上方右侧的「源码 / 预览」切换 |
 | Diff / 历史 | 编辑器上方标签 |
 | Git | 文件树中的 **源代码管理** 区域 |
 | 终端 | **终端** 标签，点 `+` 新开会话 |
 | 设置 | 顶栏齿轮按钮 |
 
-双击 `Shift` 的搜索默认按纯文本子串匹配并启用智能大小写（关键词含大写字母时自动区分大小写）；可在顶部切换当前项目 / 所有项目，并开启区分大小写、全字匹配、正则或包含/排除 glob（如 `src/**/*.ts, !dist/**`）。搜索框下方可输入替换内容，支持单条替换、替换此文件与全部替换；全部替换前会弹出确认并显示受影响文件数与命中数，外部已改动的文件会被跳过，替换后可在弹窗内或提示条一键撤回。一次查询最多返回 2000 处匹配，列表先给 200 条，底部可继续「加载更多结果」。面板以 iframe 运行，所以双击 `Shift` 只在面板或编辑器拥有焦点时生效。
+双击 `Shift` 的搜索默认按纯文本子串匹配并启用智能大小写（关键词含大写字母时自动区分大小写），可开启区分大小写、全字匹配、正则或包含/排除 glob（如 `src/**/*.ts, !dist/**`）。搜索框下方可输入替换内容；全部替换前会确认受影响文件数与命中数，外部已改动的文件会被跳过，替换后可在弹窗或提示条一键撤回。一次查询最多返回 2000 处匹配，列表先显示 200 条，底部可继续加载。面板以 iframe 运行，所以双击 `Shift` 只在面板或编辑器拥有焦点时生效。
 
 ## 设置与数据
 
@@ -138,32 +105,21 @@ npm run install-plugin
 - macOS：`~/Library/Application Support/antigravity-sidebench/settings.json`
 - Linux：`${XDG_CONFIG_HOME:-~/.config}/antigravity-sidebench/settings.json`
 
-可用环境变量 `SIDEBENCH_DATA_DIR` 指定其它目录。`localStorage` 仅作同会话缓存，因为面板 iframe
-内的同源存储并不总是可用。各语言的 LSP 启动命令可用 `SIDEBENCH_LSP_<LANGUAGE>`（如
-`SIDEBENCH_LSP_TYPESCRIPT`、`SIDEBENCH_LSP_PYTHON`）覆盖为自定义可执行文件或脚本路径。
+可用环境变量 `SIDEBENCH_DATA_DIR` 指定其它目录。`localStorage` 仅作同会话缓存（面板 iframe 内的同源存储并不总是可用）。各语言的 LSP 启动命令可用 `SIDEBENCH_LSP_<LANGUAGE>`（如 `SIDEBENCH_LSP_TYPESCRIPT`、`SIDEBENCH_LSP_PYTHON`）覆盖为自定义可执行文件或脚本路径。
 
 ## 安全边界
 
-- 读写全部发生在 MCP 服务端，iframe 不直接访问文件系统。
-- 路径必须落在 Antigravity 已注册的项目文件夹内；`..` 穿越与项目目录之外的路径一律拒绝。
-- 文件树列出全部文件，二进制与超大文件也在内；编辑器可以打开 8 MB 以内的 UTF-8 文本，图片可预览 10 MB 以内的常见格式，其余会提示无法打开。
-- 文件树展示完整目录，包括 `node_modules`、`.git`、`dist`、`build`、虚拟环境等；只跳过符号链接，避免树中的链接指向项目文件夹之外。
-- 全局替换写入前会逐文件校验内容哈希：搜索后被外部修改的文件会跳过并报告，替换后保留回滚快照，撤回时同样校验文件是否再次被改动。
-- `Ctrl+P` 与双击 `Shift` 的索引只收录源码：`node_modules`、`.git`、`dist`、`build`、虚拟环境等依赖与构建目录整棵跳过（文件树仍完整显示）；需要连依赖一起搜索时，启动前设 `SIDEBENCH_INDEX_ALL=1`。
-- README 中的外部图片由本地 MCP 服务代取（仅 http/https、单体 5 MB 以内），并拒绝本地与私有网络地址；面板本身不直接联网。
-- LSP 语言服务器由本地 MCP 服务按需启动，内置的常用语言服务器随插件依赖安装，不再扫描系统 `PATH`；面板不直接创建进程，未安装语言服务器时自动降级为内置单文件大纲，并可在状态栏一键安装可选服务器（由本地 MCP 服务执行安装），不影响编辑与保存。
+- 读写全部发生在 MCP 服务端，iframe 不直接访问文件系统；路径必须落在 Antigravity 已注册的项目文件夹内，`..` 穿越与项目目录之外的路径一律拒绝。
+- 文件树展示完整目录（包括 `node_modules`、`.git`、`dist`、`build`、虚拟环境等，以及二进制与超大文件），只跳过符号链接以免指向项目外；编辑器可打开 8 MB 以内的 UTF-8 文本，图片可预览 10 MB 以内的常见格式。
+- 全局替换写入前逐文件校验内容哈希：搜索后被外部修改的文件会跳过并报告；替换后保留回滚快照，撤回时同样校验文件是否再次被改动。
+- `Ctrl+P` 与双击 `Shift` 的索引只收录源码，整棵跳过 `node_modules`、`.git`、`dist`、`build`、虚拟环境等（文件树仍完整显示）；需要连依赖一起搜索时，启动前设 `SIDEBENCH_INDEX_ALL=1`。
+- README 中的外部图片由本地 MCP 服务代取（仅 http/https、单体 5 MB 以内），拒绝本地与私有网络地址；面板本身不直接联网。
+- LSP 语言服务器由本地 MCP 服务按需启动，不扫描系统 `PATH`；面板不直接创建进程，未安装时降级为内置单文件大纲，可在大纲状态栏一键按需安装，不影响编辑与保存。
 - 终端以你的用户身份和完整 shell 权限运行，在其中的操作等同于在本机任何终端里的操作。
 
 ## 字体
 
-面板自托管两款开源字体，不依赖 CDN：
-
-- **Google Sans Flex**：界面文字（拉丁字符；中文回退到系统无衬线字体）
-- **Google Sans Code**：编辑器、diff 与终端的等宽字体
-
-两者均以 SIL Open Font License 1.1 发布，许可原文见 `assets/fonts/OFL-googlesansflex.txt` 与
-`assets/fonts/OFL-googlesanscode.txt`。宿主 CSP 禁止外部资源，构建时会把 woff2 以 base64 内联进
-`dist/app.html`。
+面板自托管两款开源字体，不依赖 CDN：**Google Sans Flex**（界面文字，中文回退到系统无衬线字体）与 **Google Sans Code**（编辑器、diff 与终端的等宽字体）。两者均以 SIL Open Font License 1.1 发布，许可原文见 `assets/fonts/OFL-googlesansflex.txt` 与 `assets/fonts/OFL-googlesanscode.txt`。宿主 CSP 禁止外部资源，构建时会把 woff2 以 base64 内联进 `dist/app.html`。
 
 ## 开发
 
@@ -176,8 +132,7 @@ npm test        # 用临时 fixture home 跑端到端 MCP 测试
 npm run changelog  # 改完 CHANGELOG.md 后同步两个官网的数据
 ```
 
-排查某个真实项目读不出来时，写一次性脚本连 `dist/server.mjs` 压一遍即可，不要把它留在 `scripts/`：
-没有断言的脚本会随工具接口变化静默失效。能长期复用的用例请加进 `scripts/test.mjs`。
+排查某个真实项目读不出来时，写一次性脚本连 `dist/server.mjs` 压一遍即可，不要把它留在 `scripts/`：没有断言的脚本会随工具接口变化静默失效。能长期复用的用例请加进 `scripts/test.mjs`。
 
 发布新版本：
 

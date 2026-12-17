@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 
-import { COPY, DOWNLOAD_FILE, DOWNLOAD_URL, INSTALL_COMMANDS, REPO, UNZIP_COMMANDS, type Lang } from './copy'
+import { COPY, DOWNLOAD_FILE, DOWNLOAD_URL, PREBUILT_UNIX, PREBUILT_WINDOWS, REPO, SOURCE_COMMANDS, type Lang } from './copy'
 import { CHANGELOG } from './changelog'
 import {
   GitHubMark,
@@ -12,7 +12,6 @@ import {
   IconChevronRight,
   IconCheck,
   IconCopy,
-  IconDownload,
   IconFileCode,
   IconFolderGit,
   IconFolderOpen,
@@ -154,6 +153,7 @@ export default function App() {
   const [pane, setPane] = useState<Pane>('editor')
   const [theme, setTheme] = useState<Theme>(readTheme)
   const t = COPY[lang]
+  const copyFailed = lang === 'zh' ? '复制失败' : 'Copy failed'
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -184,7 +184,7 @@ export default function App() {
             <IconLogo className="size-5" />
             <span className="whitespace-nowrap">antigravity-sidebench</span>
             <span className="hidden rounded-full border border-line px-2 py-px font-mono text-[10px] font-normal text-mute sm:inline">
-              0.1.7
+              0.1.8
             </span>
           </a>
 
@@ -423,83 +423,98 @@ export default function App() {
             <p className="mt-3 max-w-[56ch] text-[15.5px] text-soft">{t.install.lede}</p>
           </Reveal>
 
-          <div className="mt-9 max-w-3xl">
-            <ol className="m-0 grid list-none gap-7 p-0">
-              <li className="relative pl-11">
-                <span className="absolute -top-0.5 left-0 grid size-7 place-items-center rounded-full border border-line font-mono text-[11px] text-soft">
-                  1
-                </span>
-                <h3 className="text-[15px] font-semibold text-ink">{t.install.s1.title}</h3>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.s1.body}</p>
-                <div className="mt-3">
-                  <GlassButton
-                    asChild
-                    size="md"
-                    material="tinted"
-                    className="h-auto! bg-[#2f6bff] py-2.5 text-white"
-                    icon={<IconDownload />}
-                    iconPosition="start"
-                  >
-                    <a href={DOWNLOAD_URL} className="text-left">
-                      <span className="flex flex-col items-start gap-[3px] whitespace-normal">
-                        <span className="text-sm leading-tight">{t.install.download}</span>
-                        <span className="font-mono text-[11px] leading-tight font-normal break-words text-white/85">
-                          {DOWNLOAD_FILE} · {t.install.size}
-                        </span>
-                      </span>
-                    </a>
-                  </GlassButton>
-                </div>
-              </li>
-
-              <li className="relative pl-11">
-                <span className="absolute -top-0.5 left-0 grid size-7 place-items-center rounded-full border border-line font-mono text-[11px] text-soft">
-                  2
-                </span>
-                <h3 className="text-[15px] font-semibold text-ink">{t.install.s2.title}</h3>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.s2.body}</p>
-                <pre className="mt-3 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
-                  <code>{UNZIP_COMMANDS}</code>
+          <div className="mt-9 grid max-w-3xl gap-5">
+            <Reveal>
+              <div className="rounded-2xl border border-hair bg-panel p-5 sm:p-6">
+                <p className="m-0 font-mono text-[11px] font-medium tracking-[0.06em] text-[#2f6bff] uppercase">
+                  {t.install.agent.badge}
+                </p>
+                <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.agent.title}</h3>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.agent.intro}</p>
+                <pre className="mt-3 m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
+                  <code>{t.install.agent.prompt}</code>
                 </pre>
                 <div className="mt-2.5">
                   <CopyCommands
-                    text={UNZIP_COMMANDS}
+                    text={t.install.agent.prompt}
                     idle={t.install.copy}
                     done={t.install.copied}
-                    failed={lang === 'zh' ? '复制失败' : 'Copy failed'}
+                    failed={copyFailed}
                   />
                 </div>
-                <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{t.install.s2.note}</p>
-              </li>
+              </div>
+            </Reveal>
 
-              <li className="relative pl-11">
-                <span className="absolute -top-0.5 left-0 grid size-7 place-items-center rounded-full border border-line font-mono text-[11px] text-soft">
-                  3
-                </span>
-                <h3 className="text-[15px] font-semibold text-ink">{t.install.s3.title}</h3>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.s3.body}</p>
-                <pre className="mt-3 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
-                  <code>{INSTALL_COMMANDS}</code>
+            <Reveal>
+              <div className="rounded-2xl border border-hair bg-panel p-5 sm:p-6">
+                <p className="m-0 font-mono text-[11px] font-medium tracking-[0.06em] text-[#2f6bff] uppercase">
+                  {t.install.pkg.badge}
+                </p>
+                <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.pkg.title}</h3>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.pkg.intro}</p>
+                <ol className="mt-3 m-0 list-decimal space-y-3 pl-5 text-[13.5px] leading-relaxed text-soft">
+                  <li>
+                    {t.install.pkg.step1a}{' '}
+                    <a
+                      className="break-all text-[#2f6bff] underline underline-offset-2"
+                      href={DOWNLOAD_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {DOWNLOAD_FILE}
+                    </a>{' '}
+                    {t.install.pkg.step1b}
+                    <ul className="mt-1.5 mb-0 list-disc space-y-0.5 pl-4 font-mono text-[12px] text-mute">
+                      <li>Windows: %USERPROFILE%\.gemini\config\plugins</li>
+                      <li>macOS / Linux: ~/.gemini/config/plugins</li>
+                    </ul>
+                  </li>
+                  <li>
+                    {t.install.pkg.step2}
+                    <PlatformCommand
+                      label="Windows (PowerShell)"
+                      text={PREBUILT_WINDOWS}
+                      idle={t.install.copy}
+                      done={t.install.copied}
+                      failed={copyFailed}
+                    />
+                    <PlatformCommand
+                      label="macOS / Linux"
+                      text={PREBUILT_UNIX}
+                      idle={t.install.copy}
+                      done={t.install.copied}
+                      failed={copyFailed}
+                    />
+                  </li>
+                  <li>{t.install.pkg.step3}</li>
+                  <li>{t.install.pkg.step4}</li>
+                  <li>{t.install.pkg.step5}</li>
+                </ol>
+                <p className="mt-3 text-[12.5px] leading-relaxed text-mute">{t.install.pkg.update}</p>
+              </div>
+            </Reveal>
+
+            <Reveal>
+              <div className="rounded-2xl border border-hair bg-panel p-5 sm:p-6">
+                <p className="m-0 font-mono text-[11px] font-medium tracking-[0.06em] text-[#2f6bff] uppercase">
+                  {t.install.source.badge}
+                </p>
+                <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.source.title}</h3>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.source.intro}</p>
+                <pre className="mt-3 m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
+                  <code>{SOURCE_COMMANDS}</code>
                 </pre>
                 <div className="mt-2.5">
                   <CopyCommands
-                    text={INSTALL_COMMANDS}
+                    text={SOURCE_COMMANDS}
                     idle={t.install.copy}
                     done={t.install.copied}
-                    failed={lang === 'zh' ? '复制失败' : 'Copy failed'}
+                    failed={copyFailed}
                   />
                 </div>
-              </li>
-
-              <li className="relative pl-11">
-                <span className="absolute -top-0.5 left-0 grid size-7 place-items-center rounded-full border border-line font-mono text-[11px] text-soft">
-                  4
-                </span>
-                <h3 className="text-[15px] font-semibold text-ink">{t.install.s4.title}</h3>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.s4.body}</p>
-                <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{t.install.s4.note}</p>
-              </li>
-            </ol>
+                <p className="mt-3 text-[12.5px] leading-relaxed text-mute">{t.install.source.note}</p>
+              </div>
+            </Reveal>
           </div>
         </section>
 
@@ -634,6 +649,33 @@ export default function App() {
         </div>
       </footer>
     </>
+  )
+}
+
+// A platform label, a copyable command block and its copy button.
+function PlatformCommand({
+  label,
+  text,
+  idle,
+  done,
+  failed,
+}: {
+  label: string
+  text: string
+  idle: string
+  done: string
+  failed: string
+}) {
+  return (
+    <div className="mt-4">
+      <p className="m-0 mb-1.5 font-mono text-[11px] font-medium text-mute">{label}</p>
+      <pre className="m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
+        <code>{text}</code>
+      </pre>
+      <div className="mt-2.5">
+        <CopyCommands text={text} idle={idle} done={done} failed={failed} />
+      </div>
+    </div>
   )
 }
 

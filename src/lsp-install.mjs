@@ -2,9 +2,10 @@
  * One-click installers for optional language servers.
  *
  * NPM-backed servers (TypeScript, Python, Vue) install into the plugin's own
- * node_modules so no system PATH lookup is needed. Go and Rust use their
- * official toolchains (`go install`, `rustup`), then copy the resulting binary
- * into the plugin's `bin/` directory where the resolver looks for it.
+ * node_modules on demand so no system PATH lookup is needed and nothing ships
+ * inside the plugin package. Go and Rust use their official toolchains
+ * (`go install`, `rustup`), then copy the resulting binary into the plugin's
+ * `bin/` directory where the resolver looks for it.
  */
 import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, statSync } from 'node:fs';
@@ -19,7 +20,16 @@ const INSTALLERS = {
   typescript: {
     label: 'TypeScript / JavaScript',
     kind: 'npm',
-    args: ['install', '--omit=dev', '--no-audit', '--no-fund'],
+    args: [
+      'install',
+      '--omit=dev',
+      '--no-save',
+      '--no-package-lock',
+      '--no-audit',
+      '--no-fund',
+      'typescript-language-server@5.3.0',
+      'typescript@5.9.3',
+    ],
     verify: [
       'node_modules/typescript-language-server/lib/cli.mjs',
       'node_modules/typescript/lib/tsserver.js',
@@ -29,7 +39,15 @@ const INSTALLERS = {
   python: {
     label: 'Python',
     kind: 'npm',
-    args: ['install', '--omit=dev', '--no-audit', '--no-fund'],
+    args: [
+      'install',
+      '--omit=dev',
+      '--no-save',
+      '--no-package-lock',
+      '--no-audit',
+      '--no-fund',
+      'pyright@1.1.414',
+    ],
     verify: ['node_modules/pyright/langserver.index.js'],
     successMessage: '已安装 Python 语言服务器',
   },

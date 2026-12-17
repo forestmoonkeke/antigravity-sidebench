@@ -733,9 +733,7 @@ try {
       String(statusAll?.languages?.typescript?.installHint || '').includes('typescript-language-server')
       && String(statusAll?.languages?.python?.installHint || '').includes('pyright'));
     check('lsp_status marks installable languages',
-      statusAll?.languages?.vue?.installable === true
-      && statusAll?.languages?.go?.installable === true
-      && statusAll?.languages?.rust?.installable === true);
+      ['typescript', 'python', 'vue', 'go', 'rust'].every((key) => statusAll?.languages?.[key]?.installable === true));
     const tsStatus = (await client.callTool({ name: 'lsp_status', arguments: { abs: lspSample } })).structuredContent;
     check('lsp_status identifies typescript file',
       tsStatus?.file?.supportedLsp === true && tsStatus.file.key === 'typescript' && tsStatus.file.languageId === 'typescript');
@@ -1134,7 +1132,7 @@ try {
   const diagLines = (await readFile(path.join(dataDir, 'diag.jsonl'), 'utf8')).trim().split('\n');
   check('client_diag line is json', JSON.parse(diagLines.at(-1)).kind === 'test');
 
-  console.log('\nBundled language servers');
+  console.log('\nLanguage server discovery without built-ins');
   {
     const fakeBin = path.join(dataDir, 'fake-bin');
     await mkdir(fakeBin, { recursive: true });
@@ -1142,6 +1140,26 @@ try {
     await writeFile(
       path.join(fakeBin, process.platform === 'win32' ? 'gopls.cmd' : 'gopls'),
       'echo fake\n',
+      'utf8',
+    );
+    // Project-local servers are still discovered directly from the project's
+    // node_modules (and take priority over plugin-installed servers).
+    await mkdir(path.join(projectA, 'node_modules', 'typescript-language-server', 'lib'), { recursive: true });
+    await writeFile(
+      path.join(projectA, 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs'),
+      '// project-local ts language server\n',
+      'utf8',
+    );
+    await mkdir(path.join(projectA, 'node_modules', 'typescript', 'lib'), { recursive: true });
+    await writeFile(
+      path.join(projectA, 'node_modules', 'typescript', 'lib', 'tsserver.js'),
+      '// project-local tsserver\n',
+      'utf8',
+    );
+    await mkdir(path.join(projectA, 'node_modules', 'pyright'), { recursive: true });
+    await writeFile(
+      path.join(projectA, 'node_modules', 'pyright', 'langserver.index.js'),
+      '// project-local pyright\n',
       'utf8',
     );
     const realEnv = {
@@ -1164,35 +1182,20 @@ try {
     });
     try {
       await realClient.connect(realTransport);
-      const bundledStatus = (await realClient.callTool({ name: 'lsp_status', arguments: {} })).structuredContent;
-      check('bundled TypeScript server detected without PATH',
-        bundledStatus?.languages?.typescript?.available === true
-        && bundledStatus?.languages?.typescript?.source === 'bundled'
-        && bundledStatus?.tsserverDetected === true
-        && bundledStatus?.tsserver?.source === 'bundled',
-        JSON.stringify(bundledStatus?.languages?.typescript));
-      check('bundled Python server detected without PATH',
-        bundledStatus?.languages?.python?.available === true
-        && bundledStatus?.languages?.python?.source === 'bundled',
-        JSON.stringify(bundledStatus?.languages?.python));
+      const projectStatus = (await realClient.callTool({ name: 'lsp_status', arguments: {} })).structuredContent;
+      check('project TypeScript server detected without PATH',
+        projectStatus?.languages?.typescript?.available === true
+        && projectStatus?.languages?.typescript?.source === 'project'
+        && projectStatus?.tsserverDetected === true
+        && projectStatus?.tsserver?.source === 'project',
+        JSON.stringify(projectStatus?.languages?.typescript));
+      check('project Python server detected without PATH',
+        projectStatus?.languages?.python?.available === true
+        && projectStatus?.languages?.python?.source === 'project',
+        JSON.stringify(projectStatus?.languages?.python));
       check('PATH binaries are ignored',
-        bundledStatus?.languages?.go?.available === false,
-        JSON.stringify(bundledStatus?.languages?.go));
-
-      const crossA = path.join(projectA, 'src', 'cross-a.ts');
-      const crossB = path.join(projectA, 'src', 'cross-b.ts');
-      const crossAText = await readFile(crossA, 'utf8');
-      const realDef = (await realClient.callTool({
-        name: 'lsp_definition',
-        arguments: { abs: crossA, line: 4, column: 12, text: crossAText },
-      })).structuredContent;
-      check('bundled TypeScript resolves cross-file definition with target closed',
-        realDef?.lsp === true
-        && realDef.locations?.length === 1
-        && String(realDef.locations[0].abs).toLowerCase() === crossB.toLowerCase()
-        && realDef.locations[0].line === 1
-        && String(realDef.locations[0].text || '').includes('computeValue'),
-        JSON.stringify(realDef));
+        projectStatus?.languages?.go?.available === false,
+        JSON.stringify(projectStatus?.languages?.go));
     } finally {
       await realClient.close();
     }
@@ -1212,6 +1215,19 @@ try {
       "  const target = path.join(process.cwd(), 'node_modules', '@vue', 'language-server', 'bin', 'vue-language-server.js');",
       "  mkdirSync(path.dirname(target), { recursive: true });",
       "  writeFileSync(target, '// fake vue server\\n');",
+      "}",
+      "if (args.includes('typescript-language-server@5.3.0') && args.includes('typescript@5.9.3')) {",
+      "  const cli = path.join(process.cwd(), 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs');",
+      "  const tsserver = path.join(process.cwd(), 'node_modules', 'typescript', 'lib', 'tsserver.js');",
+      "  mkdirSync(path.dirname(cli), { recursive: true });",
+      "  writeFileSync(cli, '// fake ts server');",
+      "  mkdirSync(path.dirname(tsserver), { recursive: true });",
+      "  writeFileSync(tsserver, '// fake tsserver');",
+      "}",
+      "if (args.includes('pyright@1.1.414')) {",
+      "  const target = path.join(process.cwd(), 'node_modules', 'pyright', 'langserver.index.js');",
+      "  mkdirSync(path.dirname(target), { recursive: true });",
+      "  writeFileSync(target, '// fake pyright');",
       "}",
       "process.exit(0);",
     ].join('\n'), 'utf8');
@@ -1249,6 +1265,27 @@ try {
     check('installable languages include optional servers',
       ['typescript', 'python', 'vue', 'go', 'rust'].every((key) => isInstallableLanguage(key))
       && isInstallableLanguage('markdown') === false);
+
+    const tsInstall = await installLanguageServer({
+      language: 'typescript',
+      pluginRoot: fakePluginRoot,
+      npmCli: fakeNpmCli,
+    });
+    check('typescript one-click install writes server into plugin',
+      tsInstall.ok === true
+      && (await stat(path.join(fakePluginRoot, 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs'))).isFile()
+      && (await stat(path.join(fakePluginRoot, 'node_modules', 'typescript', 'lib', 'tsserver.js'))).isFile(),
+      JSON.stringify(tsInstall));
+
+    const pyInstall = await installLanguageServer({
+      language: 'python',
+      pluginRoot: fakePluginRoot,
+      npmCli: fakeNpmCli,
+    });
+    check('python one-click install writes server into plugin',
+      pyInstall.ok === true
+      && (await stat(path.join(fakePluginRoot, 'node_modules', 'pyright', 'langserver.index.js'))).isFile(),
+      JSON.stringify(pyInstall));
 
     const vueInstall = await installLanguageServer({
       language: 'vue',

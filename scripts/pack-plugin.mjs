@@ -8,10 +8,9 @@
  * The versioned name is what the sites link to; scripts/changelog.mjs rewrites
  * that URL on every release, so a download button matches the release it sits in.
  *
- * The archive carries the built `dist/`, the plugin manifest and a trimmed
- * `package.json` with the native terminal binding plus the bundled language
- * servers, so the user runs `npm install --omit=dev` instead of cloning the
- * repo and pulling the whole build toolchain.
+ * The archive carries the built `dist/`, the plugin manifest and the production
+ * `node_modules` (the native terminal binding and its transitive dependency),
+ * so unzipping it is enough — users do not need to run `npm install`.
  *
  * Zip is written by hand (deflate + crc32) so packing works on Windows, macOS
  * and CI without extra dependencies or platform tools.
@@ -58,6 +57,23 @@ for (const file of ['plugin.json', 'mcp_config.json', 'README.md', 'README.en.md
 }
 copy('assets/logo.svg');
 copy('dist');
+
+// Runtime dependencies travel inside the archive so the plugin works straight
+// out of the zip without `npm install` on the user's machine. Only production
+// packages from the lockfile are included (no dev/build tooling, no language
+// servers — those are installed on demand from the Outline panel).
+const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+let bundledModules = 0;
+for (const [rel, info] of Object.entries(lock.packages || {})) {
+  if (!rel.startsWith('node_modules/') || info.dev || info.optional) continue;
+  const from = path.join(root, ...rel.split('/'));
+  if (!fs.existsSync(from)) continue;
+  const dest = path.join(stage, ...rel.split('/'));
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.cpSync(from, dest, { recursive: true });
+  bundledModules += 1;
+}
+if (!bundledModules) console.warn('warning: no runtime node_modules were bundled');
 
 // Runtime manifest: no scripts, no devDependencies, no build entry points.
 const runtimePkg = {
@@ -125,6 +141,7 @@ for (const { abs, rel } of files) {
   const name = Buffer.from(rel, 'utf8');
   const crc = crc32(data);
   const { time, day } = dosStamp(fs.statSync(abs).mtime);
+  const executable = /(?:^|\/)spawn-helper$/.test(rel) || /\.exe$/i.test(rel);
   rawBytes += data.length;
 
   const local = Buffer.alloc(30);
@@ -142,7 +159,7 @@ for (const { abs, rel } of files) {
 
   const entry = Buffer.alloc(46);
   entry.writeUInt32LE(0x02014b50, 0);
-  entry.writeUInt16LE(20, 4); // version made by
+  entry.writeUInt16LE(0x0314, 4); // version made by: Unix, 2.0 (keeps exec bits)
   entry.writeUInt16LE(20, 6); // version needed
   entry.writeUInt16LE(0x0800, 8);
   entry.writeUInt16LE(store ? 0 : 8, 10);
@@ -152,6 +169,7 @@ for (const { abs, rel } of files) {
   entry.writeUInt32LE(body.length, 20);
   entry.writeUInt32LE(data.length, 24);
   entry.writeUInt16LE(name.length, 28);
+  entry.writeUInt32LE(((executable ? 0o100755 : 0o100644) << 16) >>> 0, 38); // external attributes
   entry.writeUInt32LE(offset, 42); // local header offset
 
   chunks.push(local, name, body);

@@ -20,12 +20,20 @@ export type Copy = {
     lede: string
     copy: string
     copied: string
-    download: string
-    size: string
-    s1: { title: string; body: string }
-    s2: { title: string; body: string; note: string }
-    s3: { title: string; body: string }
-    s4: { title: string; body: string; note: string }
+    agent: { badge: string; title: string; intro: string; prompt: string }
+    pkg: {
+      badge: string
+      title: string
+      intro: string
+      step1a: string
+      step1b: string
+      step2: string
+      step3: string
+      step4: string
+      step5: string
+      update: string
+    }
+    source: { badge: string; title: string; intro: string; note: string }
   }
   keys: { eyebrow: string; title: string; items: { keys: string[]; body: string }[] }
   changelog: { eyebrow: string; title: string; lede: string; latest: string }
@@ -61,7 +69,7 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: 'An editor that checks first',
-          body: 'Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing. The Outline / Problems drawer shows LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation, plus one-click install for optional Vue, Go and Rust language servers.',
+          body: 'Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing. The Outline / Problems drawer shows LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation; no language server is bundled, and TypeScript, Python, Vue, Go and Rust servers can be installed on demand with one click or used from the project.',
         },
         {
           title: 'Diffs and history',
@@ -79,29 +87,33 @@ export const COPY: Record<Lang, Copy> = {
     },
     install: {
       eyebrow: 'Install',
-      title: 'Four steps, about two minutes.',
-      lede: 'Node.js 20 or newer and PowerShell 7 on your PATH. Git, for the source-control features.',
+      title: 'Three ways, about two minutes.',
+      lede: 'Ask your Agent to install it, use the prebuilt package (no npm install or build), or build from source.',
       copy: 'Copy install commands',
       copied: 'Copied',
-      download: 'Download the latest version',
-      size: '3.7 MB',
-      s1: {
-        title: 'Download the package',
-        body: 'The panel inside is already built, so there is nothing to compile on your machine and no source archive to fetch.',
+      agent: {
+        badge: 'Option 1 · Agent',
+        title: 'Ask your agent to install',
+        intro: 'Copy this paragraph and send it to the agent in Antigravity:',
+        prompt: 'Please install the antigravity-sidebench plugin: download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip and unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\\.gemini\\config\\plugins, macOS/Linux: ~/.gemini/config/plugins), making sure the result is an antigravity-sidebench folder containing plugin.json and dist/app.html. If an older version already exists, overwrite it. Do not run npm install or build. When done, remind me to restart Antigravity and enable the plugin.',
       },
-      s2: {
-        title: 'Unzip into the plugins folder',
-        body: 'The archive already carries the plugin folder, so unzipping here puts it in place. If the file landed somewhere else, change the path in the second line.',
-        note: 'On macOS or Linux the plugins folder is ~/.gemini/config/plugins — unzip it there instead.',
+      pkg: {
+        badge: 'Option 2 · Prebuilt package (recommended)',
+        title: 'Install the prebuilt package',
+        intro: 'The archive already includes the built panel and runtime dependencies — no npm install and no build step. Language servers are not bundled; install one on demand from the panel or use the server already installed in your project.',
+        step1a: 'Download',
+        step1b: '(7.3 MB) and save it to the plugins folder (create it if it does not exist):',
+        step2: 'Unzip it into the plugins folder (the archive already contains the antigravity-sidebench/ folder). If you downloaded it somewhere else, change the file path in the command.',
+        step3: 'Restart Antigravity, open Customizations → Plugins, and enable antigravity-sidebench.',
+        step4: 'Confirm the MCP server antigravity-sidebench_editor is running (the prefix comes from the plugin folder name).',
+        step5: 'Open the panel from the sidebar, or ask the agent to call open_editor.',
+        update: 'Updating: download the new archive and repeat step 2 to overwrite. Uninstalling: disable the plugin in Plugins and delete the plugin folder.',
       },
-      s3: {
-        title: 'Install the runtime dependency',
-        body: 'Installs the native terminal binding and the bundled language servers (TypeScript and Pyright), about 50 MB. No build toolchain, no editor or site sources.',
-      },
-      s4: {
-        title: 'Restart and enable',
-        body: 'Restart Antigravity, open Customizations → Plugins and enable antigravity-sidebench.',
-        note: 'Then start the MCP server antigravity-sidebench_editor and open the panel from the sidebar, or let the agent call open_editor.',
+      source: {
+        badge: 'Option 3 · From source',
+        title: 'Install from source',
+        intro: 'The repository does not include the built dist/; run npm install and npm run build:',
+        note: 'After changing code, run npm run install-plugin from the repository to build and sync into the plugins folder.',
       },
     },
     keys: {
@@ -164,7 +176,7 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: '写入前先校验的编辑器',
-          body: 'Monaco 提供高亮与查找替换；双击 Shift 可在当前项目或所有项目间搜索并替换，写入前校验哈希并支持一键撤回；Ctrl+S 同样先校验文件哈希再写入。大纲 / 问题抽屉展示 LSP 符号与诊断，支持 Ctrl+Shift+O 快速跳转、F12 转到定义与 Shift+F12 查找引用，并可一键安装 Vue、Go、Rust 等可选语言服务器。',
+          body: 'Monaco 提供高亮与查找替换；双击 Shift 可在当前项目或所有项目间搜索并替换，写入前校验哈希并支持一键撤回；Ctrl+S 同样先校验文件哈希再写入。大纲 / 问题抽屉展示 LSP 符号与诊断，支持 Ctrl+Shift+O 快速跳转、F12 转到定义与 Shift+F12 查找引用；不内置语言服务器，TypeScript、Python、Vue、Go、Rust 等语言服务器可在面板中一键按需安装，或直接使用项目自身已安装的服务器。',
         },
         {
           title: '差异与历史',
@@ -182,29 +194,33 @@ export const COPY: Record<Lang, Copy> = {
     },
     install: {
       eyebrow: '安装',
-      title: '四步，大约两分钟。',
-      lede: '需要 Node.js 20 以上、PATH 中的 PowerShell 7；使用源码管理功能时还需 Git。',
+      title: '三种方式，大约两分钟。',
+      lede: '交给 Agent 安装、使用预构建包（无需 npm install 或构建），或从源码构建。',
       copy: '复制安装命令',
       copied: '已复制',
-      download: '下载最新版本',
-      size: '3.7 MB',
-      s1: {
-        title: '下载插件包',
-        body: '包里的面板已经构建好，不需要在本机编译，也不需要下载源码。',
+      agent: {
+        badge: '方式一 · 交给 Agent',
+        title: '交给你的 Agent 安装',
+        intro: '复制下面这段话发给 Antigravity 里的 Agent：',
+        prompt: '请帮我安装 antigravity-sidebench 插件：下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip ，解压到 Antigravity 插件目录（Windows 是 %USERPROFILE%\\.gemini\\config\\plugins，macOS/Linux 是 ~/.gemini/config/plugins），确保得到 antigravity-sidebench 目录，里面有 plugin.json 和 dist/app.html。已有旧版本直接覆盖，不要执行 npm install 或构建。装好后提醒我重启 Antigravity 并启用插件。',
       },
-      s2: {
-        title: '解压到插件目录',
-        body: '包内已经带着插件目录这一层，解压到这里就位。压缩包不在「下载」目录时，把第二行里的路径换成实际位置。',
-        note: 'macOS 或 Linux：插件目录是 ~/.gemini/config/plugins，用 unzip 解压到那里即可。',
+      pkg: {
+        badge: '方式二 · 预构建包（推荐）',
+        title: '安装包安装',
+        intro: '压缩包已包含构建好的面板和运行依赖，不需要 npm install，也不需要构建；语言服务器未内置，需要时可在面板一键安装。',
+        step1a: '下载',
+        step1b: '（7.3 MB），保存到插件目录（目录不存在就先创建）：',
+        step2: '解压到插件目录（压缩包内已包含 antigravity-sidebench/ 这一层）。若下载到了别处，把命令里的文件路径改成实际位置。',
+        step3: '重启 Antigravity，打开「Customizations → Plugins」，启用 antigravity-sidebench。',
+        step4: '确认 MCP 服务器 antigravity-sidebench_editor 已启动（前缀来自插件目录名）。',
+        step5: '在侧栏打开面板，或让 Agent 调用 open_editor。',
+        update: '更新插件：下载新版本压缩包后重复第 2 步覆盖即可。卸载：在 Plugins 中停用并删除插件目录。',
       },
-      s3: {
-        title: '安装运行依赖',
-        body: '安装终端原生依赖与内置语言服务器（TypeScript / Pyright，约 50 MB），不需要构建工具链，也不需要编辑器或官网的源码。',
-      },
-      s4: {
-        title: '重启并启用',
-        body: '重启 Antigravity，打开「Customizations → Plugins」启用 antigravity-sidebench。',
-        note: '再启动 MCP 服务器 antigravity-sidebench_editor，从侧栏打开面板；也可以让 Agent 调用 open_editor。',
+      source: {
+        badge: '方式三 · 从源码',
+        title: '从源码安装',
+        intro: '仓库不包含构建好的 dist/，需要 npm install 和 npm run build：',
+        note: '改完代码后，在仓库目录执行 npm run install-plugin 即可构建并同步到插件目录。',
       },
     },
     keys: {
@@ -247,12 +263,15 @@ export const REPO = 'https://github.com/forestmoonkeke/antigravity-sidebench'
 
 export const DOWNLOAD_FILE = `antigravity-sidebench-${CHANGELOG[0].version}-plugin.zip`
 
-/** Same two steps the README prints, against the file the browser just downloaded. */
-export const UNZIP_COMMANDS = `cd $HOME\\.gemini\\config\\plugins
-Expand-Archive "$HOME\\Downloads\\${DOWNLOAD_FILE}" .`
+/** Same commands the README prints, for each platform. */
+export const PREBUILT_WINDOWS = String.raw`Expand-Archive "$HOME\.gemini\config\plugins\${DOWNLOAD_FILE}" "$HOME\.gemini\config\plugins" -Force`
+export const PREBUILT_UNIX = `unzip -o -q ~/.gemini/config/plugins/${DOWNLOAD_FILE} -d ~/.gemini/config/plugins`
 
-export const INSTALL_COMMANDS = `cd antigravity-sidebench
-npm install --omit=dev`
+export const SOURCE_COMMANDS = `cd ~/.gemini/config/plugins
+git clone https://github.com/forestmoonkeke/antigravity-sidebench.git
+cd antigravity-sidebench
+npm install
+npm run build`
 
 /** One package per release, so the link names the version it belongs to. */
 export const DOWNLOAD_URL = `${REPO}/releases/download/v${CHANGELOG[0].version}/${DOWNLOAD_FILE}`
