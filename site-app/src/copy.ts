@@ -30,7 +30,6 @@ export type Copy = {
       step2: string
       step3: string
       step4: string
-      step5: string
       update: string
     }
     source: { badge: string; title: string; intro: string; note: string }
@@ -48,7 +47,7 @@ export const COPY: Record<Lang, Copy> = {
     hero: {
       eyebrow: 'Antigravity plugin',
       title: 'Files, Git and a terminal, in the side panel.',
-      lede: 'antigravity-sidebench turns the side panel into a small workbench: every project’s files, a Monaco editor that checks the file before it writes, Git for each folder, and a real PowerShell session. The agent works in the same sandbox you do.',
+      lede: 'antigravity-sidebench turns the side panel into a small workbench: every project’s files, a Monaco editor that checks the file before it writes, image/SVG/README previews, Git for each folder, and a real PowerShell session. The agent works in the same sandbox you do.',
       install: 'Install antigravity-sidebench',
       source: 'View source',
       meta: 'MIT · Node.js 20+ · PowerShell 7 · MCP tools included',
@@ -88,14 +87,14 @@ export const COPY: Record<Lang, Copy> = {
     install: {
       eyebrow: 'Install',
       title: 'Three ways, about two minutes.',
-      lede: 'Ask your Agent to install it, use the prebuilt package (no npm install or build), or build from source.',
+      lede: 'Ask your Agent to install it, use the prebuilt package (recommended, no npm install or build), or build from source.',
       copy: 'Copy install commands',
       copied: 'Copied',
       agent: {
         badge: 'Option 1 · Agent',
         title: 'Ask your agent to install',
         intro: 'Copy this paragraph and send it to the agent in Antigravity:',
-        prompt: 'Please install the antigravity-sidebench plugin: download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip and unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\\.gemini\\config\\plugins, macOS/Linux: ~/.gemini/config/plugins), making sure the result is an antigravity-sidebench folder containing plugin.json and dist/app.html. If an older version already exists, overwrite it. Do not run npm install or build. When done, remind me to restart Antigravity and enable the plugin.',
+        prompt: 'Please install the antigravity-sidebench plugin:\n1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip\n2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\\.gemini\\config\\plugins; macOS / Linux: ~/.gemini/config/plugins)\n3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules\n4. If an older version already exists, overwrite it; do not run npm install or build\n5. When done, remind me to restart Antigravity and enable antigravity-sidebench',
       },
       pkg: {
         badge: 'Option 2 · Prebuilt package (recommended)',
@@ -103,16 +102,15 @@ export const COPY: Record<Lang, Copy> = {
         intro: 'The archive already includes the built panel and runtime dependencies — no npm install and no build step. Language servers are not bundled; install one on demand from the panel or use the server already installed in your project.',
         step1a: 'Download',
         step1b: '(7.3 MB) and save it to the plugins folder (create it if it does not exist):',
-        step2: 'Unzip it into the plugins folder (the archive already contains the antigravity-sidebench/ folder). If you downloaded it somewhere else, change the file path in the command.',
+        step2: 'Unzip it into the plugins folder (the archive already contains the antigravity-sidebench/ folder). If you downloaded it elsewhere, move it into the plugins folder or change the filename in the command to its actual path.',
         step3: 'Restart Antigravity, open Customizations → Plugins, and enable antigravity-sidebench.',
-        step4: 'Confirm the MCP server antigravity-sidebench_editor is running (the prefix comes from the plugin folder name).',
-        step5: 'Open the panel from the sidebar, or ask the agent to call open_editor.',
+        step4: 'Open the panel from the sidebar, or ask the agent to call open_editor (the MCP server antigravity-sidebench_editor starts automatically).',
         update: 'Updating: download the new archive and repeat step 2 to overwrite. Uninstalling: disable the plugin in Plugins and delete the plugin folder.',
       },
       source: {
         badge: 'Option 3 · From source',
         title: 'Install from source',
-        intro: 'The repository does not include the built dist/; run npm install and npm run build:',
+        intro: 'The repository does not include the built dist/. Node.js 20 and the build toolchain are required; run npm install and npm run build:',
         note: 'After changing code, run npm run install-plugin from the repository to build and sync into the plugins folder.',
       },
     },
@@ -155,7 +153,7 @@ export const COPY: Record<Lang, Copy> = {
     hero: {
       eyebrow: 'Antigravity 插件',
       title: '文件、Git 与终端，都在侧边栏里。',
-      lede: 'antigravity-sidebench 把侧边栏变成一张小工作台：每个项目的文件、写入前会校验的 Monaco 编辑器、按文件夹独立的 Git，以及一个真实的 PowerShell 会话。Agent 与你共用同一个沙箱。',
+      lede: 'antigravity-sidebench 把侧边栏变成一张小工作台：每个项目的文件、写入前会校验的 Monaco 编辑器、图片 / SVG / README 预览、按文件夹独立的 Git，以及一个真实的 PowerShell 会话。Agent 与你共用同一个沙箱。',
       install: '安装 antigravity-sidebench',
       source: '查看源码',
       meta: 'MIT · Node.js 20+ · PowerShell 7 · 自带 MCP 工具',
@@ -195,14 +193,14 @@ export const COPY: Record<Lang, Copy> = {
     install: {
       eyebrow: '安装',
       title: '三种方式，大约两分钟。',
-      lede: '交给 Agent 安装、使用预构建包（无需 npm install 或构建），或从源码构建。',
+      lede: '交给 Agent 安装、使用预构建包（推荐，无需 npm install 或构建），或从源码构建。',
       copy: '复制安装命令',
       copied: '已复制',
       agent: {
         badge: '方式一 · 交给 Agent',
         title: '交给你的 Agent 安装',
         intro: '复制下面这段话发给 Antigravity 里的 Agent：',
-        prompt: '请帮我安装 antigravity-sidebench 插件：下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip ，解压到 Antigravity 插件目录（Windows 是 %USERPROFILE%\\.gemini\\config\\plugins，macOS/Linux 是 ~/.gemini/config/plugins），确保得到 antigravity-sidebench 目录，里面有 plugin.json 和 dist/app.html。已有旧版本直接覆盖，不要执行 npm install 或构建。装好后提醒我重启 Antigravity 并启用插件。',
+        prompt: '请帮我安装 antigravity-sidebench 插件：\n1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip\n2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\\.gemini\\config\\plugins；macOS / Linux：~/.gemini/config/plugins）\n3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules\n4. 已有旧版本直接覆盖，不要执行 npm install 或构建\n5. 装好后提醒我重启 Antigravity 并启用 antigravity-sidebench',
       },
       pkg: {
         badge: '方式二 · 预构建包（推荐）',
@@ -210,16 +208,15 @@ export const COPY: Record<Lang, Copy> = {
         intro: '压缩包已包含构建好的面板和运行依赖，不需要 npm install，也不需要构建；语言服务器未内置，需要时可在面板一键安装。',
         step1a: '下载',
         step1b: '（7.3 MB），保存到插件目录（目录不存在就先创建）：',
-        step2: '解压到插件目录（压缩包内已包含 antigravity-sidebench/ 这一层）。若下载到了别处，把命令里的文件路径改成实际位置。',
+        step2: '解压到插件目录（压缩包内已包含 antigravity-sidebench/ 这一层）。若下载到了别处，把压缩包移到插件目录，或把命令里的文件名改成实际路径。',
         step3: '重启 Antigravity，打开「Customizations → Plugins」，启用 antigravity-sidebench。',
-        step4: '确认 MCP 服务器 antigravity-sidebench_editor 已启动（前缀来自插件目录名）。',
-        step5: '在侧栏打开面板，或让 Agent 调用 open_editor。',
+        step4: '在侧栏打开面板，或让 Agent 调用 open_editor（MCP 服务器 antigravity-sidebench_editor 会自动启动）。',
         update: '更新插件：下载新版本压缩包后重复第 2 步覆盖即可。卸载：在 Plugins 中停用并删除插件目录。',
       },
       source: {
         badge: '方式三 · 从源码',
         title: '从源码安装',
-        intro: '仓库不包含构建好的 dist/，需要 npm install 和 npm run build：',
+        intro: '仓库不包含构建好的 dist/，需要 Node.js 20 与构建工具链，执行 npm install 和 npm run build：',
         note: '改完代码后，在仓库目录执行 npm run install-plugin 即可构建并同步到插件目录。',
       },
     },
@@ -264,8 +261,10 @@ export const REPO = 'https://github.com/forestmoonkeke/antigravity-sidebench'
 export const DOWNLOAD_FILE = `antigravity-sidebench-${CHANGELOG[0].version}-plugin.zip`
 
 /** Same commands the README prints, for each platform. */
-export const PREBUILT_WINDOWS = String.raw`Expand-Archive "$HOME\.gemini\config\plugins\${DOWNLOAD_FILE}" "$HOME\.gemini\config\plugins" -Force`
-export const PREBUILT_UNIX = `unzip -o -q ~/.gemini/config/plugins/${DOWNLOAD_FILE} -d ~/.gemini/config/plugins`
+export const PREBUILT_WINDOWS = String.raw`cd $HOME\.gemini\config\plugins
+Expand-Archive ${DOWNLOAD_FILE} . -Force`
+export const PREBUILT_UNIX = `cd ~/.gemini/config/plugins
+unzip -o -q ${DOWNLOAD_FILE}`
 
 export const SOURCE_COMMANDS = `cd ~/.gemini/config/plugins
 git clone https://github.com/forestmoonkeke/antigravity-sidebench.git

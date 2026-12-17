@@ -34,44 +34,50 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ## 安装
 
-### 方式一：交给你的 Agent 安装
+### 方式一：交给 Agent 安装
 
-复制下面这段话发给 Antigravity 里的 Agent：
+复制下面的提示词发给 Antigravity 里的 Agent（点击代码块右上角复制）：
 
-> 帮我安装 antigravity-sidebench 插件：下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip ，解压到 Antigravity 插件目录（Windows 是 `%USERPROFILE%\.gemini\config\plugins`，macOS/Linux 是 `~/.gemini/config/plugins`），确保得到 `antigravity-sidebench` 目录，里面有 `plugin.json` 和 `dist/app.html`。已有旧版本直接覆盖，不要执行 `npm install` 或构建。装好后提醒我重启 Antigravity 并启用插件。
+```text
+请帮我安装 antigravity-sidebench 插件：
+1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip
+2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\.gemini\config\plugins；macOS / Linux：~/.gemini/config/plugins）
+3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules
+4. 已有旧版本直接覆盖，不要执行 npm install 或构建
+5. 装好后提醒我重启 Antigravity 并启用 antigravity-sidebench
+```
 
 ### 方式二：安装包（推荐）
 
-压缩包已包含构建好的面板和运行依赖，不需要 `npm install`，也不需要构建；语言服务器未内置，需要时可在面板一键安装。
+预构建包（7.3 MB）已包含构建好的面板和运行依赖，解压即用，不需要 `npm install`，也不需要构建。语言服务器未内置，需要时可在面板一键安装。
 
-1. 下载 [antigravity-sidebench-0.1.8-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip)（7.3 MB），保存到插件目录（目录不存在就先创建）：Windows 为 `%USERPROFILE%\.gemini\config\plugins`，macOS / Linux 为 `~/.gemini/config/plugins`。
-2. 解压到插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层）。若下载到了别处，把命令里的文件路径改成实际位置。
+1. 下载 [antigravity-sidebench-0.1.8-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip) 并保存到插件目录（目录不存在就先创建）：
+   - Windows：`%USERPROFILE%\.gemini\config\plugins`
+   - macOS / Linux：`~/.gemini/config/plugins`
+2. 解压到插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层；若下载到了别处，把压缩包移到插件目录，或把命令里的文件名改成实际路径）：
 
    Windows PowerShell：
 
    ```powershell
-   Expand-Archive `
-     "$HOME\.gemini\config\plugins\antigravity-sidebench-0.1.8-plugin.zip" `
-     "$HOME\.gemini\config\plugins" -Force
+   cd $HOME\.gemini\config\plugins
+   Expand-Archive antigravity-sidebench-0.1.8-plugin.zip . -Force
    ```
 
    macOS / Linux：
 
    ```bash
-   unzip -o -q \
-     ~/.gemini/config/plugins/antigravity-sidebench-0.1.8-plugin.zip \
-     -d ~/.gemini/config/plugins
+   cd ~/.gemini/config/plugins
+   unzip -o -q antigravity-sidebench-0.1.8-plugin.zip
    ```
 
 3. 重启 Antigravity，打开 **Customizations → Plugins**，启用 **antigravity-sidebench**。
-4. 确认 MCP 服务器 `antigravity-sidebench_editor` 已启动（前缀来自插件目录名）。
-5. 在侧栏打开面板，或让 Agent 调用 `open_editor`。
+4. 在侧栏打开面板，或让 Agent 调用 `open_editor`（MCP 服务器 `antigravity-sidebench_editor` 会自动启动）。
 
 更新插件：下载新版本压缩包后重复第 2 步覆盖即可。卸载：在 Plugins 中停用并删除插件目录。
 
 ### 方式三：从源码
 
-仓库不包含构建好的 `dist/`，需要 `npm install` 和 `npm run build`：
+仓库不包含构建好的 `dist/`，需要 Node.js 20 与构建工具链，执行 `npm install` 和 `npm run build`：
 
 ```bash
 cd ~/.gemini/config/plugins
@@ -142,7 +148,7 @@ npm run changelog  # 改完 CHANGELOG.md 后同步两个官网的数据
 
 1. 在 `CHANGELOG.md` 写上新版本一节（英文 + 中文），然后 `npm run changelog`
 2. 把 `package.json`、`plugin.json` 的 `version` 一起改掉
-3. 提交后打标签 `vX.Y.Z` 并推送，Release 工作流会读取 CHANGELOG 生成发布说明，并附上源码包与免构建插件包
+3. 提交后打标签 `vX.Y.Z` 并推送，Release 工作流会读取 CHANGELOG 生成发布说明，并附上免构建插件包（源码归档由 GitHub 自动生成）
 
 玻璃版官网开发：
 

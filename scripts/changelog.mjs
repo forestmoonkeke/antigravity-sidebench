@@ -23,7 +23,7 @@ export function parseChangelog(markdown) {
   /** @type {Release[]} */
   const releases = [];
   for (const block of markdown.split(/^## /m).slice(1)) {
-    const lines = block.split('\n');
+    const lines = block.split(/\r?\n/);
     const head = lines[0].trim();
     const match = head.match(/^([0-9][0-9A-Za-z.+-]*)\s+[—–-]\s+(\d{4}-\d{2}-\d{2})$/);
     if (!match) continue;
@@ -143,6 +143,8 @@ async function sync() {
     `$1${latest}`,
   ), 'utf8');
   await retargetDownload('site/index.html');
+  await retargetDownload('site/site.js');
+  await retargetDownload('site-app/src/copy.ts');
   await retargetDownload('README.md');
   await retargetDownload('README.en.md');
   console.log(`synced ${releases.length} releases (${latest} … ${releases[releases.length - 1].version})`);

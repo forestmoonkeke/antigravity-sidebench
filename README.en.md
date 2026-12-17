@@ -36,42 +36,48 @@ English · [简体中文](README.md) · [Website](https://forestmoonkeke.github.
 
 ### Option 1: Ask your agent to install
 
-Copy the paragraph below and send it to the agent in Antigravity:
+Copy the prompt below and send it to the agent in Antigravity (use the copy button on the code block):
 
-> Please install the antigravity-sidebench plugin: download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip and unzip it into the Antigravity plugins folder (Windows: `%USERPROFILE%\.gemini\config\plugins`, macOS/Linux: `~/.gemini/config/plugins`), making sure the result is an `antigravity-sidebench` folder containing `plugin.json` and `dist/app.html`. If an older version already exists, overwrite it. Do not run `npm install` or build. When done, remind me to restart Antigravity and enable the plugin.
+```text
+Please install the antigravity-sidebench plugin:
+1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip
+2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\.gemini\config\plugins; macOS / Linux: ~/.gemini/config/plugins)
+3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules
+4. If an older version already exists, overwrite it; do not run npm install or build
+5. When done, remind me to restart Antigravity and enable antigravity-sidebench
+```
 
 ### Option 2: Prebuilt package (recommended)
 
-The archive already includes the built panel and runtime dependencies — no `npm install` and no build step. Language servers are not bundled; install one on demand from the panel or use the server already installed in your project.
+The prebuilt package (7.3 MB) already includes the built panel and runtime dependencies — unzip and go, with no `npm install` and no build step. Language servers are not bundled; install one on demand from the panel.
 
-1. Download [antigravity-sidebench-0.1.8-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip) (7.3 MB) and save it to the plugins folder (create the folder if it does not exist): Windows is `%USERPROFILE%\.gemini\config\plugins`, macOS / Linux is `~/.gemini/config/plugins`.
-2. Unzip it into the plugins folder (the archive already contains the `antigravity-sidebench/` folder). If you downloaded it somewhere else, change the file path in the command.
+1. Download [antigravity-sidebench-0.1.8-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip) and save it to the plugins folder (create it if it does not exist):
+   - Windows: `%USERPROFILE%\.gemini\config\plugins`
+   - macOS / Linux: `~/.gemini/config/plugins`
+2. Unzip it into the plugins folder (the archive already contains the `antigravity-sidebench/` folder; if you downloaded it elsewhere, move it into the plugins folder or change the filename in the command to its actual path):
 
    Windows PowerShell:
 
    ```powershell
-   Expand-Archive `
-     "$HOME\.gemini\config\plugins\antigravity-sidebench-0.1.8-plugin.zip" `
-     "$HOME\.gemini\config\plugins" -Force
+   cd $HOME\.gemini\config\plugins
+   Expand-Archive antigravity-sidebench-0.1.8-plugin.zip . -Force
    ```
 
    macOS / Linux:
 
    ```bash
-   unzip -o -q \
-     ~/.gemini/config/plugins/antigravity-sidebench-0.1.8-plugin.zip \
-     -d ~/.gemini/config/plugins
+   cd ~/.gemini/config/plugins
+   unzip -o -q antigravity-sidebench-0.1.8-plugin.zip
    ```
 
 3. Restart Antigravity, open **Customizations → Plugins**, and enable **antigravity-sidebench**.
-4. Confirm the MCP server `antigravity-sidebench_editor` is running (the prefix comes from the plugin folder name).
-5. Open the panel from the sidebar, or ask the agent to call `open_editor`.
+4. Open the panel from the sidebar, or ask the agent to call `open_editor` (the MCP server `antigravity-sidebench_editor` starts automatically).
 
 Updating: download the new archive and repeat step 2 to overwrite. Uninstalling: disable the plugin in Plugins and delete the plugin folder.
 
 ### Option 3: From source
 
-The repository does not include the built `dist/`; run `npm install` and `npm run build`:
+The repository does not include the built `dist/`; Node.js 20 and the build toolchain are required. Run `npm install` and `npm run build`:
 
 ```bash
 cd ~/.gemini/config/plugins
@@ -142,7 +148,7 @@ Publishing a release:
 
 1. Add a section for the new version to `CHANGELOG.md` (English + 中文), then run `npm run changelog`
 2. Bump `version` in `package.json` and `plugin.json`
-3. Commit, tag `vX.Y.Z` and push — the release workflow reads the changelog, publishes those notes and attaches the source archive and the prebuilt plugin zip
+3. Commit, tag `vX.Y.Z` and push — the release workflow reads the changelog, publishes those notes and attaches the prebuilt plugin zip (source archives are generated by GitHub)
 
 Working on the Liquid Glass site:
 

@@ -426,7 +426,7 @@ export default function App() {
           <div className="mt-9 grid max-w-3xl gap-5">
             <Reveal>
               <div className="rounded-2xl border border-hair bg-panel p-5 sm:p-6">
-                <p className="m-0 font-mono text-[11px] font-medium tracking-[0.06em] text-[#2f6bff] uppercase">
+                <p className="m-0 font-mono text-[12.5px] font-semibold tracking-[0.04em] text-[#2f6bff]">
                   {t.install.agent.badge}
                 </p>
                 <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.agent.title}</h3>
@@ -447,7 +447,7 @@ export default function App() {
 
             <Reveal>
               <div className="rounded-2xl border border-hair bg-panel p-5 sm:p-6">
-                <p className="m-0 font-mono text-[11px] font-medium tracking-[0.06em] text-[#2f6bff] uppercase">
+                <p className="m-0 font-mono text-[12.5px] font-semibold tracking-[0.04em] text-[#2f6bff]">
                   {t.install.pkg.badge}
                 </p>
                 <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.pkg.title}</h3>
@@ -488,7 +488,6 @@ export default function App() {
                   </li>
                   <li>{t.install.pkg.step3}</li>
                   <li>{t.install.pkg.step4}</li>
-                  <li>{t.install.pkg.step5}</li>
                 </ol>
                 <p className="mt-3 text-[12.5px] leading-relaxed text-mute">{t.install.pkg.update}</p>
               </div>
@@ -496,7 +495,7 @@ export default function App() {
 
             <Reveal>
               <div className="rounded-2xl border border-hair bg-panel p-5 sm:p-6">
-                <p className="m-0 font-mono text-[11px] font-medium tracking-[0.06em] text-[#2f6bff] uppercase">
+                <p className="m-0 font-mono text-[12.5px] font-semibold tracking-[0.04em] text-[#2f6bff]">
                   {t.install.source.badge}
                 </p>
                 <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.source.title}</h3>
@@ -668,7 +667,7 @@ function PlatformCommand({
 }) {
   return (
     <div className="mt-4">
-      <p className="m-0 mb-1.5 font-mono text-[11px] font-medium text-mute">{label}</p>
+      <p className="m-0 mb-1.5 font-mono text-[12px] font-medium text-mute">{label}</p>
       <pre className="m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">
         <code>{text}</code>
       </pre>
