@@ -431,7 +431,7 @@ export default function App() {
                 </p>
                 <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.agent.title}</h3>
                 <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.agent.intro}</p>
-                <pre className="mt-3 m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
+                <pre className="mt-3 m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">
                   <code>{t.install.agent.prompt}</code>
                 </pre>
                 <div className="mt-2.5">
@@ -501,7 +501,7 @@ export default function App() {
                 </p>
                 <h3 className="mt-2 text-[16.5px] font-semibold text-ink">{t.install.source.title}</h3>
                 <p className="mt-1.5 text-[13.5px] leading-relaxed text-soft">{t.install.source.intro}</p>
-                <pre className="mt-3 m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
+                <pre className="mt-3 m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">
                   <code>{SOURCE_COMMANDS}</code>
                 </pre>
                 <div className="mt-2.5">
@@ -669,7 +669,7 @@ function PlatformCommand({
   return (
     <div className="mt-4">
       <p className="m-0 mb-1.5 font-mono text-[11px] font-medium text-mute">{label}</p>
-      <pre className="m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap break-words text-ink">
+      <pre className="m-0 overflow-x-auto rounded-xl border border-hair bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.8] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">
         <code>{text}</code>
       </pre>
       <div className="mt-2.5">

@@ -121,9 +121,7 @@ async function sync() {
   const downloadFile = `antigravity-sidebench-${latest}-plugin.zip`;
   const downloadUrl = `https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v${latest}/${downloadFile}`;
   const linkPattern = /https:\/\/github\.com\/forestmoonkeke\/antigravity-sidebench\/releases\/(?:latest\/download\/|download\/v[^/]+\/)antigravity-sidebench[^"\s]*?-plugin\.zip/g;
-  const namePattern = /(class="install-file-name">)antigravity-sidebench[^<]*-plugin\.zip/;
-  const labelPattern = /\[antigravity-sidebench[^\]]*-plugin\.zip\]/g;
-  const archivePattern = /(Expand-Archive\s+(?:"[^"]*[\\/])?|unzip\s+(?:-\S+\s+)*(?:\S*[\\/])?)antigravity-sidebench[^\s"]*-plugin\.zip/g;
+  const filePattern = /antigravity-sidebench-[0-9][0-9A-Za-z.+-]*-plugin\.zip/g;
 
   /** A release ships one package, so every link has to name that version. */
   async function retargetDownload(relPath) {
@@ -131,9 +129,7 @@ async function sync() {
     const text = await readFile(file, 'utf8');
     const patched = text
       .replace(linkPattern, downloadUrl)
-      .replace(namePattern, `$1${downloadFile}`)
-      .replace(labelPattern, `[${downloadFile}]`)
-      .replace(archivePattern, `$1${downloadFile}`);
+      .replace(filePattern, downloadFile);
     if (patched !== text) await writeFile(file, patched, 'utf8');
   }
 

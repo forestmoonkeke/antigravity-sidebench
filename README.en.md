@@ -50,13 +50,17 @@ The archive already includes the built panel and runtime dependencies — no `np
    Windows PowerShell:
 
    ```powershell
-   Expand-Archive "$HOME\.gemini\config\plugins\antigravity-sidebench-0.1.8-plugin.zip" "$HOME\.gemini\config\plugins" -Force
+   Expand-Archive `
+     "$HOME\.gemini\config\plugins\antigravity-sidebench-0.1.8-plugin.zip" `
+     "$HOME\.gemini\config\plugins" -Force
    ```
 
    macOS / Linux:
 
    ```bash
-   unzip -o -q ~/.gemini/config/plugins/antigravity-sidebench-0.1.8-plugin.zip -d ~/.gemini/config/plugins
+   unzip -o -q \
+     ~/.gemini/config/plugins/antigravity-sidebench-0.1.8-plugin.zip \
+     -d ~/.gemini/config/plugins
    ```
 
 3. Restart Antigravity, open **Customizations → Plugins**, and enable **antigravity-sidebench**.

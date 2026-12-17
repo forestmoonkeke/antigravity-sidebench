@@ -903,7 +903,7 @@ html[lang='zh'] .install-steps { font-size: 13.5px; }
   overflow-x: auto;
 }
 .cmd code { font-family: inherit; }
-.cmd-block { line-height: 1.75; white-space: pre; }
+.cmd-block { line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .note {
   margin-top: 10px;
@@ -939,8 +939,6 @@ html[lang='zh'] .install-steps { font-size: 13.5px; }
 @media (max-width: 640px) {
   .copy-icon { width: 38px; height: 38px; top: 14px; }
   .cmd-holder .cmd { padding-right: 56px; }
-  /* Wrap long commands instead of scrolling under the copy button. */
-  .cmd-block { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 520px) {
