@@ -9,11 +9,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { installLanguageServer, isInstallableLanguage } from '../src/lsp-install.mjs';
+import { defaultLspHome, installLanguageServer, isInstallableLanguage } from '../src/lsp-install.mjs';
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serverPath = path.join(pluginRoot, 'dist', 'server.mjs');
@@ -59,7 +59,7 @@ await writeFile(path.join(projectA, 'LICENSE'), 'MIT\n', 'utf8');
 await writeFile(path.join(projectA, 'notes.dat'), 'plain text\n', 'utf8');
 await writeFile(path.join(projectA, 'bom.txt'), Buffer.from([0xef, 0xbb, 0xbf, 0x68, 0x69, 0x0a]));
 await writeFile(path.join(projectA, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
-await writeFile(path.join(projectA, 'nul.txt'), Buffer.from('nul\u0000byte', 'utf8'));
+await writeFile(path.join(projectA, 'null-bytes.bin'), Buffer.from('nul\u0000byte', 'utf8'));
 await mkdir(path.join(projectA, 'node_modules', 'x'), { recursive: true });
 await writeFile(path.join(projectA, 'node_modules', 'x', 'y.js'), '// vendored searchable\n', 'utf8');
 await mkdir(path.join(projectA, 'dist'), { recursive: true });
@@ -158,17 +158,24 @@ await writeProject('aaaa', 'alpha', [projectA]);
 await writeProject('bbbb', 'beta', [projectB, projectA]);
 
 function gitExec(cwd, args) {
-  execSync(['git', ...args].join(' '), { cwd, stdio: 'ignore', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  return execFileSync('git', args, {
+    cwd,
+    stdio: 'pipe',
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  });
 }
 
+let gitAvailable = true;
 try {
   gitExec(projectA, ['init']);
   gitExec(projectA, ['config', 'user.email', 'test@test.local']);
   gitExec(projectA, ['config', 'user.name', 'test']);
   gitExec(projectA, ['add', '-A']);
   gitExec(projectA, ['commit', '-m', 'init']);
-} catch {
-  console.log('  (skip git fixture — git not available)');
+} catch (error) {
+  gitAvailable = false;
+  console.log('  (skip git fixture — git unavailable or init failed:', error?.stderr?.toString?.() || error?.message || error, ')');
 }
 
 
@@ -198,7 +205,7 @@ try {
     'create_dir', 'rename_path', 'move_path', 'delete_path', 'reveal_path',
     'lsp_status', 'lsp_install_server', 'lsp_sync', 'lsp_document_symbols', 'lsp_definition', 'lsp_references', 'lsp_hover', 'lsp_diagnostics',
     'terminal_list', 'terminal_folders', 'terminal_create', 'terminal_read', 'terminal_write', 'terminal_resize', 'terminal_close', 'terminal_font',
-    'git_status', 'git_stage', 'git_unstage', 'git_commit', 'git_pull', 'git_push', 'git_revert',
+    'git_status', 'git_stage', 'git_unstage', 'git_commit', 'git_pull', 'git_fetch', 'git_remote_status', 'git_push', 'git_revert',
     'git_diff', 'git_diff_all', 'git_log', 'git_show', 'git_branches', 'git_checkout',
     'settings_load', 'settings_save', 'client_diag']) {
     check(`tool ${expected} registered`, names.includes(expected));
@@ -888,6 +895,58 @@ try {
       (await client.callTool({ name: 'lsp_install_server', arguments: { abs: lspSample, language: 'typescript' } })).structuredContent?.alreadyInstalled === true);
     check('lsp_install_server blocks paths outside projects',
       (await client.callTool({ name: 'lsp_install_server', arguments: { abs: outsideLsp, language: 'typescript' } })).isError === true);
+
+    // Alias imports (`@/xxx`) must resolve via built-in rules without editing project configs.
+    {
+      const aliasRoot = path.join(fakeHome, 'alias-proj');
+      await mkdir(path.join(aliasRoot, 'src', 'utils'), { recursive: true });
+      await mkdir(path.join(aliasRoot, 'src', 'components'), { recursive: true });
+      await writeFile(path.join(aliasRoot, 'vue.config.js'), [
+        "const path = require('path');",
+        "function resolve(dir) { return path.join(__dirname, dir); }",
+        "module.exports = { configureWebpack: { resolve: { alias: { '@': resolve('src') } } } };",
+      ].join('\n'), 'utf8');
+      const reqFile = path.join(aliasRoot, 'src', 'utils', 'request.js');
+      await writeFile(reqFile, '// request module\nexport function request() { return 1; }\n', 'utf8');
+      const compFile = path.join(aliasRoot, 'src', 'components', 'DemoComp.vue');
+      await writeFile(compFile, '<template><div/></template>\n<script>\nexport default {}\n</script>\n', 'utf8');
+      // Add alias-proj to a registered project's folders so lspContextFor accepts it
+      await writeProject('cccc', 'alias', [aliasRoot]);
+
+      const importer = path.join(aliasRoot, 'src', 'main.js');
+      const code = "import request from '@/utils/request'\nimport DemoComp from '@/components/DemoComp.vue'\n";
+      await writeFile(importer, code, 'utf8');
+
+      // 1. Ctrl+Click on '@/utils/request' string
+      const colPath = code.indexOf('@/utils/request') + 4;
+      const defPath = (await client.callTool({
+        name: 'lsp_definition',
+        arguments: { abs: importer, line: 1, column: colPath, text: code },
+      })).structuredContent;
+      check('lsp_definition resolves @/ alias to target file without LSP config',
+        defPath?.locations?.[0]?.abs === reqFile,
+        JSON.stringify(defPath));
+
+      // 2. Click on imported default symbol `request` on usage line
+      const usageLine = code + '\nrequest();\n';
+      const defSym = (await client.callTool({
+        name: 'lsp_definition',
+        arguments: { abs: importer, line: 4, column: 2, text: usageLine },
+      })).structuredContent;
+      check('lsp_definition resolves imported binding symbol usage via alias',
+        defSym?.locations?.[0]?.abs === reqFile,
+        JSON.stringify(defSym));
+
+      // 3. Vue component alias jump
+      const colVue = code.indexOf('@/components/DemoComp.vue') + 5;
+      const defVue = (await client.callTool({
+        name: 'lsp_definition',
+        arguments: { abs: importer, line: 2, column: colVue, text: code },
+      })).structuredContent;
+      check('lsp_definition resolves @/ path to .vue component',
+        defVue?.locations?.[0]?.abs === compFile,
+        JSON.stringify(defVue));
+    }
   }
 
   console.log('\nRead / save via absolute path');
@@ -921,7 +980,7 @@ try {
 
   const latin1Read = await client.callTool({ name: 'read_file', arguments: { abs: path.join(projectA, 'latin1.txt') } });
   check('refuses invalid UTF-8 instead of mojibake', latin1Read.isError === true && (latin1Read.content?.[0]?.text ?? '').includes('UTF-8'), latin1Read.content?.[0]?.text);
-  const nulRead = await client.callTool({ name: 'read_file', arguments: { abs: path.join(projectA, 'nul.txt') } });
+  const nulRead = await client.callTool({ name: 'read_file', arguments: { abs: path.join(projectA, 'null-bytes.bin') } });
   check('refuses NUL bytes even with a .txt name', nulRead.isError === true && (nulRead.content?.[0]?.text ?? '').includes('二进制'), nulRead.content?.[0]?.text);
 
   console.log('\nImage preview');
@@ -1021,7 +1080,7 @@ try {
 
   console.log('\nGit (project A)');
   const alphaGitFolder = all.groups.find((g) => g.name === 'alpha')?.folders?.[0];
-  if (alphaGitFolder?.git?.repoRoot) {
+  if (alphaGitFolder?.git?.repoRoot && gitAvailable) {
     check('load_all includes git on alpha', alphaGitFolder.git.branch.length > 0);
     await writeFile(readmePath, '# Dirty\n', 'utf8');
     const st = (await client.callTool({ name: 'git_status', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
@@ -1034,6 +1093,76 @@ try {
     check('git commit removes committed file from changes', !st3.changes?.some((c) => c.abs === readmePath));
     const log = (await client.callTool({ name: 'git_log', arguments: { repoRoot: alphaGitFolder.git.repoRoot, limit: 5 } })).structuredContent;
     check('git_log returns commits', (log.commits?.length ?? 0) >= 2);
+
+    // Remote sync, ahead/behind, fetch and pull feedback end-to-end with a local bare remote.
+    const remoteBare = path.join(fakeHome, 'remote-origin.git');
+    const peerClone = path.join(fakeHome, 'peer-clone');
+    gitExec(fakeHome, ['init', '--bare', remoteBare]);
+    const localBranch = (await client.callTool({ name: 'git_status', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent.branch;
+    gitExec(projectA, ['remote', 'add', 'origin', remoteBare]);
+    gitExec(projectA, ['push', '-u', 'origin', localBranch]);
+
+    const synced = (await client.callTool({ name: 'git_status', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
+    check('git_status reports upstream and zero behind when synced',
+      synced.upstream === `origin/${localBranch}` && synced.hasRemote === true && synced.behind === 0 && synced.ahead === 0,
+      JSON.stringify({ upstream: synced.upstream, ahead: synced.ahead, behind: synced.behind }));
+
+    const cleanPull = (await client.callTool({ name: 'git_pull', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
+    check('git_pull when already up-to-date reports upToDate=true and summary',
+      cleanPull.upToDate === true && cleanPull.pulled === false && /已是最新/.test(cleanPull.summary || ''),
+      JSON.stringify(cleanPull));
+
+    // Peer pushes two commits to origin so the local repo falls behind.
+    gitExec(fakeHome, ['clone', remoteBare, peerClone]);
+    gitExec(peerClone, ['config', 'user.email', 'peer@test.local']);
+    gitExec(peerClone, ['config', 'user.name', 'Peer']);
+    await writeFile(path.join(peerClone, 'remote-1.txt'), 'from remote 1\n', 'utf8');
+    gitExec(peerClone, ['add', 'remote-1.txt']);
+    gitExec(peerClone, ['commit', '-m', 'remote commit 1']);
+    await writeFile(path.join(peerClone, 'remote-2.txt'), 'from remote 2\n', 'utf8');
+    gitExec(peerClone, ['add', 'remote-2.txt']);
+    gitExec(peerClone, ['commit', '-m', 'remote commit 2']);
+    gitExec(peerClone, ['push']);
+
+    // Before fetch, local refs still show 0 behind (no automatic pull).
+    const preFetch = (await client.callTool({ name: 'git_remote_status', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
+    check('git_remote_status does not network fetch on its own', preFetch.behind === 0);
+
+    const fetched = (await client.callTool({ name: 'git_fetch', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
+    check('git_fetch detects 2 behind commits and previews subjects',
+      fetched.behind === 2 && Array.isArray(fetched.behindCommits) && fetched.behindCommits.length === 2,
+      JSON.stringify({ behind: fetched.behind, commits: fetched.behindCommits }));
+
+    const remoteLog = (await client.callTool({ name: 'git_log', arguments: { repoRoot: alphaGitFolder.git.repoRoot, scope: 'remote', limit: 10 } })).structuredContent;
+    check('git_log scope=remote lists remote commits flagged inLocal=false',
+      remoteLog.commits?.length >= 2 && remoteLog.commits[0].inLocal === false && remoteLog.commits[0].refs.some((r) => r.includes('origin/')),
+      JSON.stringify(remoteLog.commits?.[0]));
+
+    const localLog = (await client.callTool({ name: 'git_log', arguments: { repoRoot: alphaGitFolder.git.repoRoot, scope: 'local', limit: 10 } })).structuredContent;
+    check('git_log scope=local excludes remote-only commits',
+      localLog.commits?.every((c) => c.inLocal !== false && !c.refs.some((r) => r.startsWith('origin/'))) && !localLog.commits.some((c) => c.subject === 'remote commit 2'),
+      JSON.stringify(localLog.commits?.map((c) => c.subject)));
+
+    const allLog = (await client.callTool({ name: 'git_log', arguments: { repoRoot: alphaGitFolder.git.repoRoot, scope: 'all', limit: 10 } })).structuredContent;
+    check('git_log scope=all includes remote-only commits',
+      allLog.commits.some((c) => c.subject === 'remote commit 2' && c.inLocal === false));
+
+    // Pulling merges the 2 commits and reports detailed counts.
+    const pulled = (await client.callTool({ name: 'git_pull', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
+    check('git_pull pulls 2 commits, reports summary and resets behind to 0',
+      pulled.pulled === true && pulled.changedCommits === 2 && pulled.behind === 0 && pulled.summary.includes('2 个新提交'),
+      JSON.stringify(pulled));
+    check('git_pull brought remote files into worktree',
+      (await readFile(path.join(projectA, 'remote-2.txt'), 'utf8')).replace(/\r\n/g, '\n') === 'from remote 2\n');
+
+    // Local commit puts local ahead by 1 and push syncs it.
+    gitExec(projectA, ['commit', '--allow-empty', '-m', 'local ahead commit']);
+    const aheadSnap = (await client.callTool({ name: 'git_status', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
+    check('local commit shows ahead=1', aheadSnap.ahead === 1 && aheadSnap.behind === 0);
+    const pushed = (await client.callTool({ name: 'git_push', arguments: { repoRoot: alphaGitFolder.git.repoRoot } })).structuredContent;
+    check('git_push resets ahead to 0 and returns summary',
+      pushed.ahead === 0 && /推送成功/.test(pushed.summary || ''),
+      JSON.stringify(pushed));
     const diff = (await client.callTool({ name: 'git_diff', arguments: {
       repoRoot: alphaGitFolder.git.repoRoot,
       abs: readmePath,
@@ -1207,14 +1336,26 @@ try {
     const fakePluginRootMissing = path.join(dataDir, 'fake-plugin-missing');
     const fakeNpmCli = path.join(dataDir, 'fake-npm-cli.mjs');
     await writeFile(fakeNpmCli, [
-      "import { mkdirSync, writeFileSync } from 'node:fs';",
+      "import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';",
       "import path from 'node:path';",
       "const args = process.argv.slice(2);",
       "if (process.env.FAKE_NPM_FAIL === '1') { process.stderr.write('fake npm failure\\n'); process.exit(1); }",
+      "if (args.includes('--no-save') || !args.includes('--save')) { process.stderr.write('missing persistent save flag\\n'); process.exit(2); }",
+      "const pkgFile = path.join(process.cwd(), 'package.json');",
+      "if (!existsSync(pkgFile)) { process.stderr.write('cwd has no package.json: ' + process.cwd() + '\\n'); process.exit(3); }",
+      "const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'));",
+      "pkg.dependencies = pkg.dependencies || {};",
+      "for (const a of args) { const at = a.lastIndexOf('@'); if (at > 0) pkg.dependencies[a.slice(0, at)] = a.slice(at + 1); }",
+      "writeFileSync(pkgFile, JSON.stringify(pkg, null, 2));",
       "if (args.includes('@vue/language-server@2.2.12')) {",
       "  const target = path.join(process.cwd(), 'node_modules', '@vue', 'language-server', 'bin', 'vue-language-server.js');",
       "  mkdirSync(path.dirname(target), { recursive: true });",
       "  writeFileSync(target, '// fake vue server\\n');",
+      "}",
+      "if (args.includes('typescript@5.9.3') && !args.includes('typescript-language-server@5.3.0')) {",
+      "  const tsserver = path.join(process.cwd(), 'node_modules', 'typescript', 'lib', 'tsserver.js');",
+      "  mkdirSync(path.dirname(tsserver), { recursive: true });",
+      "  writeFileSync(tsserver, '// fake tsserver');",
       "}",
       "if (args.includes('typescript-language-server@5.3.0') && args.includes('typescript@5.9.3')) {",
       "  const cli = path.join(process.cwd(), 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs');",
@@ -1265,41 +1406,85 @@ try {
     check('installable languages include optional servers',
       ['typescript', 'python', 'vue', 'go', 'rust'].every((key) => isInstallableLanguage(key))
       && isInstallableLanguage('markdown') === false);
+    check('defaultLspHome honors SIDEBENCH_LSP_HOME override',
+      defaultLspHome({ SIDEBENCH_LSP_HOME: fakePluginRoot }) === path.resolve(fakePluginRoot));
 
     const tsInstall = await installLanguageServer({
       language: 'typescript',
-      pluginRoot: fakePluginRoot,
+      lspHome: fakePluginRoot,
       npmCli: fakeNpmCli,
     });
-    check('typescript one-click install writes server into plugin',
+    const tsLspDir = path.join(fakePluginRoot, 'typescript');
+    const pyLspDir = path.join(fakePluginRoot, 'python');
+    const vueLspDir = path.join(fakePluginRoot, 'vue');
+    check('typescript one-click install writes server into persistent per-language dir',
       tsInstall.ok === true
-      && (await stat(path.join(fakePluginRoot, 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs'))).isFile()
-      && (await stat(path.join(fakePluginRoot, 'node_modules', 'typescript', 'lib', 'tsserver.js'))).isFile(),
+      && (await stat(path.join(tsLspDir, 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs'))).isFile()
+      && (await stat(path.join(tsLspDir, 'node_modules', 'typescript', 'lib', 'tsserver.js'))).isFile(),
       JSON.stringify(tsInstall));
 
     const pyInstall = await installLanguageServer({
       language: 'python',
-      pluginRoot: fakePluginRoot,
+      lspHome: fakePluginRoot,
       npmCli: fakeNpmCli,
     });
-    check('python one-click install writes server into plugin',
+    check('python one-click install writes server into persistent per-language dir',
       pyInstall.ok === true
-      && (await stat(path.join(fakePluginRoot, 'node_modules', 'pyright', 'langserver.index.js'))).isFile(),
+      && (await stat(path.join(pyLspDir, 'node_modules', 'pyright', 'langserver.index.js'))).isFile(),
       JSON.stringify(pyInstall));
 
     const vueInstall = await installLanguageServer({
       language: 'vue',
-      pluginRoot: fakePluginRoot,
+      lspHome: fakePluginRoot,
       npmCli: fakeNpmCli,
     });
-    const vueTarget = path.join(fakePluginRoot, 'node_modules', '@vue', 'language-server', 'bin', 'vue-language-server.js');
-    check('vue one-click install writes language server into plugin',
+    const vueTarget = path.join(vueLspDir, 'node_modules', '@vue', 'language-server', 'bin', 'vue-language-server.js');
+    check('vue one-click install writes language server into persistent per-language dir',
       vueInstall.ok === true && (await stat(vueTarget)).isFile(),
       JSON.stringify(vueInstall));
 
+    check('installing other languages does not prune TypeScript server',
+      (await stat(path.join(tsLspDir, 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs'))).isFile()
+      && (await stat(path.join(pyLspDir, 'node_modules', 'pyright', 'langserver.index.js'))).isFile()
+      && (await stat(vueTarget)).isFile());
+    const tsPkgSaved = JSON.parse(await readFile(path.join(tsLspDir, 'package.json'), 'utf8'));
+    const pyPkgSaved = JSON.parse(await readFile(path.join(pyLspDir, 'package.json'), 'utf8'));
+    check('each language package.json records its own dependencies',
+      Boolean(tsPkgSaved.dependencies?.['typescript-language-server'])
+      && Boolean(pyPkgSaved.dependencies?.pyright)
+      && !pyPkgSaved.dependencies?.['typescript-language-server']);
+
+    const lspHomeClient = new Client({ name: 'test-lsp-home', version: '1.0.0' }, { capabilities: {} });
+    const cleanHome = path.join(dataDir, 'clean-lsp-home');
+    await mkdir(cleanHome, { recursive: true });
+    const lspHomeEnv = { ...process.env, USERPROFILE: cleanHome, HOME: cleanHome, SIDEBENCH_DATA_DIR: dataDir, SIDEBENCH_LSP_HOME: fakePluginRoot };
+    delete lspHomeEnv.SIDEBENCH_LSP_TYPESCRIPT;
+    delete lspHomeEnv.SIDEBENCH_LSP_PYTHON;
+    delete lspHomeEnv.SIDEBENCH_LSP_VUE;
+    const lspHomeTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [serverPath],
+      cwd: pluginRoot,
+      env: lspHomeEnv,
+    });
+    try {
+      await lspHomeClient.connect(lspHomeTransport);
+      const st = (await lspHomeClient.callTool({ name: 'lsp_status', arguments: {} })).structuredContent;
+      check('resolver finds all installed servers from persistent SIDEBENCH_LSP_HOME',
+        st?.languages?.typescript?.available === true
+        && st?.languages?.python?.available === true
+        && st?.languages?.vue?.available === true
+        && st?.languages?.typescript?.source === 'installed'
+        && st?.languages?.python?.source === 'installed'
+        && st?.languages?.vue?.source === 'installed',
+        JSON.stringify(st?.languages));
+    } finally {
+      await lspHomeClient.close();
+    }
+
     const vueFail = await installLanguageServer({
       language: 'vue',
-      pluginRoot: fakePluginRoot,
+      lspHome: fakePluginRoot,
       npmCli: fakeNpmCli,
       env: { FAKE_NPM_FAIL: '1' },
     });
@@ -1309,7 +1494,7 @@ try {
 
     const goInstall = await installLanguageServer({
       language: 'go',
-      pluginRoot: fakePluginRoot,
+      lspHome: fakePluginRoot,
       goBin: fakeGo,
     });
     const goExe = process.platform === 'win32' ? 'gopls.exe' : 'gopls';
@@ -1319,7 +1504,7 @@ try {
 
     const rustInstall = await installLanguageServer({
       language: 'rust',
-      pluginRoot: fakePluginRoot,
+      lspHome: fakePluginRoot,
       rustupBin: fakeRustup,
     });
     const rustExe = process.platform === 'win32' ? 'rust-analyzer.exe' : 'rust-analyzer';
@@ -1329,7 +1514,7 @@ try {
 
     const missingGo = await installLanguageServer({
       language: 'go',
-      pluginRoot: fakePluginRootMissing,
+      lspHome: fakePluginRootMissing,
       goBin: path.join(dataDir, 'missing-go-tool'),
     });
     check('missing toolchain reports a friendly install error',

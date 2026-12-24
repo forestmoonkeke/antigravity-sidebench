@@ -11,17 +11,40 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isInstallableLanguage } from './lsp-install.mjs';
+import { defaultLspHome, isInstallableLanguage } from './lsp-install.mjs';
+import {
+  extractImportAtCursor,
+  findExportedSymbolLine,
+  resolveImportPath,
+} from './import-resolver.mjs';
 
 const LSP_INIT_TIMEOUT_MS = 15_000;
 const LSP_REQUEST_TIMEOUT_MS = 12_000;
 const DIAGNOSTICS_WAIT_MAX_MS = 2_000;
 const FAILURE_CACHE_TTL_MS = 15_000;
 
-/** Plugin-root node_modules: language servers installed on demand via one-click install. */
+/**
+ * Persistent per-user directory for one-click installed language servers, plus
+ * legacy plugin-local paths kept as a read-only fallback for existing installs.
+ */
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LSP_HOME = defaultLspHome();
+const LSP_HOME_BIN_DIR = path.join(LSP_HOME, 'bin');
 const PLUGIN_NODE_MODULES = path.join(PLUGIN_ROOT, 'node_modules');
 const PLUGIN_BIN_DIR = path.join(PLUGIN_ROOT, 'bin');
+
+function lspNodeModulesDirs(key) {
+  const dirs = [];
+  if (key) dirs.push(path.join(LSP_HOME, key, 'node_modules'));
+  if (key === 'typescript' || key === 'vue') {
+    // Both TypeScript and Vue bundles install TypeScript 5.9.3.
+    for (const other of ['typescript', 'vue']) {
+      if (other !== key) dirs.push(path.join(LSP_HOME, other, 'node_modules'));
+    }
+  }
+  dirs.push(PLUGIN_NODE_MODULES);
+  return [...new Set(dirs)];
+}
 
 const LANGUAGE_DEFS = {
   typescript: {
@@ -228,10 +251,10 @@ function hasBinExtension(name) {
 }
 
 /**
- * Locate an executable only inside project folders and servers installed into
- * the plugin — never by scanning the user's PATH.
+ * Locate an executable inside project folders, the persistent LSP home or the
+ * legacy plugin folder — never by scanning the user's PATH.
  */
-function findExecutable(name, roots, projectExecs = []) {
+function findExecutable(name, roots, projectExecs = [], key = '') {
   for (const root of roots) {
     for (const rel of projectExecs) {
       const full = path.join(root, ...rel.split('/'));
@@ -247,13 +270,17 @@ function findExecutable(name, roots, projectExecs = []) {
       if (isFile(full)) return { file: full, source: 'project-bin' };
     }
   }
-  for (const bin of binNames) {
-    const full = path.join(PLUGIN_NODE_MODULES, '.bin', bin);
-    if (isFile(full)) return { file: full, source: 'plugin-bin' };
+  for (const nmDir of lspNodeModulesDirs(key)) {
+    for (const bin of binNames) {
+      const full = path.join(nmDir, '.bin', bin);
+      if (isFile(full)) return { file: full, source: 'installed' };
+    }
   }
-  for (const bin of binNames) {
-    const full = path.join(PLUGIN_BIN_DIR, bin);
-    if (isFile(full)) return { file: full, source: 'installed' };
+  for (const binDir of [LSP_HOME_BIN_DIR, PLUGIN_BIN_DIR]) {
+    for (const bin of binNames) {
+      const full = path.join(binDir, bin);
+      if (isFile(full)) return { file: full, source: 'installed' };
+    }
   }
   return null;
 }
@@ -262,14 +289,16 @@ function needsShell(file) {
   return process.platform === 'win32' && /\.(cmd|bat)$/i.test(String(file || ''));
 }
 
-/** Locate tsserver from the opened project or the plugin's on-demand installed TypeScript. */
-function findTsserverPath(roots = []) {
+/** Locate tsserver from the opened project or the on-demand installed TypeScript. */
+function findTsserverPath(roots = [], key = 'typescript') {
   for (const root of [...new Set((roots || []).filter(Boolean))]) {
     const entry = path.join(root, 'node_modules', 'typescript', 'lib', 'tsserver.js');
     if (isFile(entry)) return { file: entry, source: 'project' };
   }
-  const installed = path.join(PLUGIN_NODE_MODULES, 'typescript', 'lib', 'tsserver.js');
-  if (isFile(installed)) return { file: installed, source: 'plugin' };
+  for (const nmDir of lspNodeModulesDirs(key)) {
+    const entry = path.join(nmDir, 'typescript', 'lib', 'tsserver.js');
+    if (isFile(entry)) return { file: entry, source: 'installed' };
+  }
   return null;
 }
 
@@ -278,7 +307,7 @@ export function resolveLanguageCommand(key, roots = []) {
   const def = LANGUAGE_DEFS[key];
   if (!def) return null;
   const cleanRoots = [...new Set(roots.filter(Boolean))];
-  const tsserver = key === 'typescript' || key === 'vue' ? findTsserverPath(cleanRoots) : null;
+  const tsserver = key === 'typescript' || key === 'vue' ? findTsserverPath(cleanRoots, key) : null;
   const withInit = (spec) => {
     if (!spec) return spec;
     const init = { ...(spec.initializationOptions || {}) };
@@ -334,26 +363,27 @@ export function resolveLanguageCommand(key, roots = []) {
       }
     }
     if (candidate.projectNodeEntry) {
-      const pluginEntry = path.join(
-        PLUGIN_NODE_MODULES,
-        ...candidate.projectNodeEntry.replace(/^node_modules\//, '').split('/'),
-      );
-      if (isFile(pluginEntry)) {
-        if (key === 'vue'
-          && isUnsupportedVueServer(path.join(PLUGIN_NODE_MODULES, '@vue', 'language-server'))) {
-          // fall through to executable lookup / missing state
-        } else {
+      for (const nmDir of lspNodeModulesDirs(key)) {
+        const entry = path.join(
+          nmDir,
+          ...candidate.projectNodeEntry.replace(/^node_modules\//, '').split('/'),
+        );
+        if (isFile(entry)) {
+          if (key === 'vue'
+            && isUnsupportedVueServer(path.join(nmDir, '@vue', 'language-server'))) {
+            continue;
+          }
           return withInit({
             command: process.execPath,
-            args: [pluginEntry, ...(candidate.args || [])],
+            args: [entry, ...(candidate.args || [])],
             shell: false,
-            source: 'plugin',
+            source: nmDir.startsWith(`${LSP_HOME}${path.sep}`) ? 'installed' : 'plugin',
             display: candidate.name,
           });
         }
       }
     }
-    const found = findExecutable(candidate.name, cleanRoots, candidate.projectExecs || []);
+    const found = findExecutable(candidate.name, cleanRoots, candidate.projectExecs || [], key);
     if (found) {
       return withInit({
         command: found.file,
@@ -1413,9 +1443,9 @@ export function fallbackDocumentSymbols(abs, content) {
 
 /* ----------------------------------------------------------- public API */
 
-/** Detect tsserver from the opened project or the plugin's on-demand installed TypeScript. */
+/** Detect tsserver from the opened project or the on-demand installed TypeScript. */
 function probeTsserver(roots = []) {
-  return findTsserverPath(roots);
+  return findTsserverPath(roots, 'typescript');
 }
 
 export function lspStatus({ roots = [], abs = '' } = {}) {
@@ -1441,7 +1471,7 @@ export function lspStatus({ roots = [], abs = '' } = {}) {
     documents: session.docs.size,
   }));
   const file = abs ? languageInfo(abs) : null;
-  return { languages, tsserverDetected: Boolean(tsserver), tsserver: tsserver || null, sessions: active, file };
+  return { languages, tsserverDetected: Boolean(tsserver), tsserver: tsserver || null, sessions: active, file, lspHome: LSP_HOME };
 }
 
 export async function lspSync({
@@ -1462,6 +1492,7 @@ export async function lspSync({
       lsp: false,
       language: info.key,
       installHint: info.installHint,
+      missing: res.reason === 'missing',
       error: res.error || '',
     };
   }
@@ -1523,6 +1554,7 @@ export async function lspDocumentSymbols({
           source: 'fallback',
           server: res.session.spec?.display || '',
           installHint: info.installHint,
+          missing: false,
           error: error?.message || String(error),
           symbols: fallbackDocumentSymbols(abs, content),
         };
@@ -1535,6 +1567,7 @@ export async function lspDocumentSymbols({
       lsp: false,
       source: 'fallback',
       installHint: info.installHint,
+      missing: res.reason === 'missing',
       error: res.error || '',
       symbols: fallbackDocumentSymbols(abs, content),
     };
@@ -1594,65 +1627,52 @@ function safeReadText(abs) {
   }
 }
 
-function resolveModuleFile(fromAbs, specifier) {
-  const spec = String(specifier || '').trim();
-  if (!spec) return '';
-  if (!spec.startsWith('.') && !path.isAbsolute(spec)) {
-    let dir = path.dirname(fromAbs);
-    while (dir) {
-      const pkgDir = path.join(dir, 'node_modules', ...spec.split('/'));
-      const pkgJson = path.join(pkgDir, 'package.json');
-      if (isFile(pkgJson)) {
-        try {
-          const pkg = JSON.parse(readFileSync(pkgJson, 'utf8'));
-          for (const entry of [pkg.types, pkg.typings, pkg.main]) {
-            if (typeof entry !== 'string' || !entry) continue;
-            const resolved = path.join(pkgDir, entry);
-            if (isFile(resolved)) return resolved;
-          }
-        } catch {
-          /* ignore malformed package.json */
-        }
-      }
-      const parent = path.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-    return '';
-  }
-  const base = path.resolve(path.dirname(fromAbs), spec);
-  const extensions = [
-    '', '.ts', '.tsx', '.mts', '.cts', '.d.ts',
-    '.js', '.jsx', '.mjs', '.cjs', '.vue', '.json', '.py', '.pyi',
-  ];
-  for (const ext of extensions) {
-    const candidate = base + ext;
-    if (isFile(candidate)) return candidate;
-  }
-  // TypeScript ESM imports often use `./foo.js` while the source is `./foo.ts`.
-  if (/\.(?:js|jsx|mjs|cjs)$/i.test(base)) {
-    const stem = base.replace(/\.(?:js|jsx|mjs|cjs)$/i, '');
-    for (const ext of ['.ts', '.tsx', '.d.ts', '.mts', '.cts']) {
-      if (isFile(stem + ext)) return stem + ext;
-    }
-  }
-  for (const name of [
-    'index.ts', 'index.tsx', 'index.d.ts',
-    'index.js', 'index.jsx', 'index.mjs', 'index.cjs', 'index.vue', 'index.py',
-  ]) {
-    const candidate = path.join(base, name);
-    if (isFile(candidate)) return candidate;
-  }
-  return '';
+function resolveModuleFile(fromAbs, specifier, roots = []) {
+  return resolveImportPath(fromAbs, specifier, roots);
 }
 
-function openImportedTargets(session, locations, sourceAbs, sourceText) {
+/** Resolve target position inside a module file (respecting imported symbol name). */
+function locationInResolvedFile(targetFile, symbol) {
+  let pos = { line: 1, column: 1 };
+  if (targetFile.endsWith('.vue')) {
+    if (symbol) {
+      const named = findExportedSymbolLine(targetFile, symbol);
+      if (named.line > 1) pos = named;
+    }
+    if (pos.line === 1) {
+      const content = safeReadText(targetFile);
+      const scriptMatch = /<script[^>]*>/.exec(content);
+      if (scriptMatch) pos = { line: content.slice(0, scriptMatch.index).split('\n').length, column: 1 };
+    }
+  } else if (symbol) {
+    pos = findExportedSymbolLine(targetFile, symbol);
+  }
+  return {
+    abs: targetFile,
+    line: pos.line,
+    column: pos.column,
+    endLine: pos.line,
+    endColumn: pos.column + 1,
+    text: lineSnippet(targetFile, pos.line),
+  };
+}
+
+/** Fallback/direct resolver for import specifiers using built-in alias rules. */
+function resolveImportDefinitionDirect(abs, sourceText, line, column, roots = []) {
+  const imp = extractImportAtCursor(sourceText, line, column);
+  if (!imp?.specifier) return null;
+  const targetFile = resolveModuleFile(abs, imp.specifier, roots);
+  if (!targetFile) return null;
+  return locationInResolvedFile(targetFile, imp.symbol);
+}
+
+function openImportedTargets(session, locations, sourceAbs, sourceText, roots = []) {
   let opened = false;
   const seen = new Set();
   for (const loc of locations) {
     if (!isImportAliasLocation(loc, sourceAbs, sourceText)) continue;
     const spec = findModuleSpecifierNearLine(sourceText, loc.line);
-    const target = resolveModuleFile(sourceAbs, spec);
+    const target = resolveModuleFile(sourceAbs, spec, roots);
     if (!target) continue;
     const targetKey = normalizePathKey(target);
     if (seen.has(targetKey)) continue;
@@ -1679,7 +1699,67 @@ export async function lspDefinition({
   if (!info.supportedLsp) {
     return { ok: true, lsp: false, language: '', locations: [], installHint: '' };
   }
+  const content = typeof text === 'string' ? text : safeReadText(abs);
+  const impInfo = extractImportAtCursor(content, line, column);
+  const directTarget = resolveImportDefinitionDirect(abs, content, line, column, roots);
+
+  // Clicking directly on the module path string ('@/...') is an explicit file jump:
+  // go straight to the resolved file without relying on LSP project config.
+  if (directTarget && impInfo && !impInfo.symbol) {
+    return {
+      ok: true,
+      lsp: true,
+      language: info.key,
+      server: '',
+      locations: [directTarget],
+    };
+  }
+
   const res = await ensureSession(info.key, root, roots);
+  if (res.session) {
+    try {
+      const raw = await res.session.requestDefinition(abs, info.languageId, text, line, column);
+      let locations = normalizeLocations(raw, { withSnippet: true });
+      const docText = typeof res.session.documentText === 'function'
+        ? res.session.documentText(abs)
+        : '';
+      const sourceText = typeof text === 'string' ? text : (docText || content);
+      if (locations.some((loc) => isImportAliasLocation(loc, abs, sourceText))) {
+        if (openImportedTargets(res.session, locations, abs, sourceText, roots)) {
+          const retryLocations = normalizeLocations(
+            await res.session.requestDefinition(abs, info.languageId, text, line, column),
+            { withSnippet: true },
+          );
+          if (retryLocations.length && !retryLocations.every((loc) => isImportAliasLocation(loc, abs, sourceText))) {
+            locations = retryLocations;
+          }
+        }
+      }
+      // Keep real LSP results unless LSP only bounced back to the same import line.
+      const onlySelfImport = locations.length > 0
+        && locations.every((loc) => normalizePathKey(loc.abs) === normalizePathKey(abs) && loc.line === line);
+      if (locations.length && !onlySelfImport) {
+        return {
+          ok: true,
+          lsp: true,
+          language: info.key,
+          server: res.session.spec?.display || '',
+          locations,
+        };
+      }
+    } catch {
+      /* fall through to built-in import resolver */
+    }
+  }
+  if (directTarget) {
+    return {
+      ok: true,
+      lsp: true,
+      language: info.key,
+      server: res.session?.spec?.display || '',
+      locations: [directTarget],
+    };
+  }
   if (!res.session) {
     return {
       ok: true,
@@ -1690,41 +1770,13 @@ export async function lspDefinition({
       error: res.error || '',
     };
   }
-  try {
-    const raw = await res.session.requestDefinition(abs, info.languageId, text, line, column);
-    let locations = normalizeLocations(raw, { withSnippet: true });
-    const docText = typeof res.session.documentText === 'function'
-      ? res.session.documentText(abs)
-      : '';
-    const sourceText = typeof text === 'string' ? text : (docText || safeReadText(abs));
-    if (locations.some((loc) => isImportAliasLocation(loc, abs, sourceText))) {
-      if (openImportedTargets(res.session, locations, abs, sourceText)) {
-        const retryLocations = normalizeLocations(
-          await res.session.requestDefinition(abs, info.languageId, text, line, column),
-          { withSnippet: true },
-        );
-        if (retryLocations.length && !retryLocations.every((loc) => isImportAliasLocation(loc, abs, sourceText))) {
-          locations = retryLocations;
-        }
-      }
-    }
-    return {
-      ok: true,
-      lsp: true,
-      language: info.key,
-      server: res.session.spec?.display || '',
-      locations,
-    };
-  } catch (error) {
-    return {
-      ok: true,
-      lsp: false,
-      language: info.key,
-      locations: [],
-      installHint: info.installHint,
-      error: error?.message || String(error),
-    };
-  }
+  return {
+    ok: true,
+    lsp: true,
+    language: info.key,
+    server: res.session.spec?.display || '',
+    locations: [],
+  };
 }
 
 export async function lspReferences({
@@ -1853,6 +1905,7 @@ export async function lspDiagnostics({
       installable: info.installable,
       diagnostics: [],
       installHint: info.installHint,
+      missing: res.reason === 'missing',
       error: res.error || '',
     };
   }

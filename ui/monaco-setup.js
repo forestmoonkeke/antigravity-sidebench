@@ -514,6 +514,33 @@ export function createCodeEditor(parent, handlers) {
     scrollTop() {
       editor.setScrollTop(0);
     },
+    saveViewState() {
+      const model = editor.getModel();
+      if (!model) return null;
+      const pos = editor.getPosition();
+      return {
+        lineNumber: pos?.lineNumber || 1,
+        column: pos?.column || 1,
+        scrollTop: editor.getScrollTop(),
+        scrollLeft: editor.getScrollLeft(),
+      };
+    },
+    restoreViewState(viewState) {
+      if (!viewState) {
+        editor.setScrollTop(0);
+        return;
+      }
+      const model = editor.getModel();
+      if (!model) return;
+      const lineNumber = Math.min(Math.max(1, Number(viewState.lineNumber) || 1), model.getLineCount());
+      const column = Math.min(
+        Math.max(1, Number(viewState.column) || 1),
+        model.getLineMaxColumn(lineNumber),
+      );
+      editor.setPosition({ lineNumber, column });
+      if (Number.isFinite(viewState.scrollTop)) editor.setScrollTop(Math.max(0, viewState.scrollTop));
+      if (Number.isFinite(viewState.scrollLeft)) editor.setScrollLeft(Math.max(0, viewState.scrollLeft));
+    },
     destroy() {
       trackedEditors.delete(editor);
       editor.dispose();

@@ -1,20 +1,31 @@
 /**
  * One-click installers for optional language servers.
  *
- * NPM-backed servers (TypeScript, Python, Vue) install into the plugin's own
- * node_modules on demand so no system PATH lookup is needed and nothing ships
- * inside the plugin package. Go and Rust use their official toolchains
- * (`go install`, `rustup`), then copy the resulting binary into the plugin's
- * `bin/` directory where the resolver looks for it.
+ * Servers are installed into a persistent per-user data directory (outside the
+ * plugin folder) so plugin upgrades, reinstalls and `npm install` inside the
+ * plugin never wipe them. Each npm-backed language gets its own isolated
+ * directory with its own `package.json` so installing Python can never prune
+ * TypeScript or Vue and vice versa. Go and Rust binaries are copied into the
+ * same persistent data directory's `bin/` folder.
  */
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const MODULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
+const LOCK_STALE_MS = 10 * 60 * 1000;
+const LOCK_POLL_MS = 400;
 
 const INSTALLERS = {
   typescript: {
@@ -23,10 +34,10 @@ const INSTALLERS = {
     args: [
       'install',
       '--omit=dev',
-      '--no-save',
-      '--no-package-lock',
       '--no-audit',
       '--no-fund',
+      '--save',
+      '--package-lock=false',
       'typescript-language-server@5.3.0',
       'typescript@5.9.3',
     ],
@@ -42,10 +53,10 @@ const INSTALLERS = {
     args: [
       'install',
       '--omit=dev',
-      '--no-save',
-      '--no-package-lock',
       '--no-audit',
       '--no-fund',
+      '--save',
+      '--package-lock=false',
       'pyright@1.1.414',
     ],
     verify: ['node_modules/pyright/langserver.index.js'],
@@ -57,13 +68,17 @@ const INSTALLERS = {
     args: [
       'install',
       '--omit=dev',
-      '--no-save',
-      '--no-package-lock',
       '--no-audit',
       '--no-fund',
+      '--save',
+      '--package-lock=false',
       '@vue/language-server@2.2.12',
+      'typescript@5.9.3',
     ],
-    verify: ['node_modules/@vue/language-server/bin/vue-language-server.js'],
+    verify: [
+      'node_modules/@vue/language-server/bin/vue-language-server.js',
+      'node_modules/typescript/lib/tsserver.js',
+    ],
     successMessage: '已安装 Vue 语言服务器',
   },
   go: {
@@ -82,6 +97,25 @@ const INSTALLERS = {
     successMessage: '已安装 rust-analyzer',
   },
 };
+
+/**
+ * Persistent directory for on-demand language servers, shared across plugin
+ * versions and reinstalls. Honors SIDEBENCH_LSP_HOME for tests / overrides.
+ */
+export function defaultLspHome(env = process.env) {
+  const override = String(env?.SIDEBENCH_LSP_HOME || '').trim();
+  if (override) return path.resolve(override);
+  const home = env?.USERPROFILE || env?.HOME || os.homedir();
+  if (process.platform === 'win32') {
+    const base = env?.APPDATA || (home ? path.join(home, 'AppData', 'Roaming') : '');
+    return path.join(base || path.join(os.tmpdir()), 'antigravity-sidebench', 'lsp');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(home, 'Library', 'Application Support', 'antigravity-sidebench', 'lsp');
+  }
+  const base = env?.XDG_DATA_HOME || path.join(home, '.local', 'share');
+  return path.join(base, 'antigravity-sidebench', 'lsp');
+}
 
 export function isInstallableLanguage(language) {
   return Boolean(INSTALLERS[String(language || '').trim().toLowerCase()]);
@@ -202,29 +236,112 @@ function binaryName(name) {
   return process.platform === 'win32' ? `${name}.exe` : name;
 }
 
-async function installNpm(language, def, pluginRoot, ctx) {
-  const npmCli = ctx.npmCli || defaultNpmCli();
-  const command = npmCli || (process.platform === 'win32' ? 'npm.cmd' : 'npm');
-  const result = await runProcess(command, def.args, {
-    cwd: pluginRoot,
-    env: ctx.env,
-    timeoutMs: ctx.timeoutMs,
-  });
-  if (!result.ok) {
-    if (result.missing) return fail(language, def.label, '未找到 npm，请确认已安装 Node.js 后再试。');
-    return fail(language, def.label, summarizeError(result, '安装失败'));
-  }
-  const missing = (def.verify || []).filter((rel) => !isFile(path.join(pluginRoot, ...rel.split('/'))));
-  if (missing.length) {
-    return fail(language, def.label, '安装命令已完成，但未找到可用的语言服务器。');
-  }
-  return { ok: true, language, label: def.label, message: def.successMessage };
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function installGo(language, def, pluginRoot, ctx) {
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+/**
+ * Cross-process file lock so concurrent MCP server instances cannot run
+ * `npm install` against the same directory at the same time.
+ */
+async function withFileLock(lockDir, fn, timeoutMs = INSTALL_TIMEOUT_MS) {
+  mkdirSync(path.dirname(lockDir), { recursive: true });
+  const startedAt = Date.now();
+  let fd = null;
+  while (fd === null) {
+    try {
+      fd = openSync(lockDir, 'wx');
+      writeFileSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }), 'utf8');
+      closeSync(fd);
+      fd = null;
+      break;
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      let stale = false;
+      try {
+        const age = Date.now() - statSync(lockDir).mtimeMs;
+        let pid = 0;
+        try {
+          pid = Number(JSON.parse(readFileSync(lockDir, 'utf8'))?.pid) || 0;
+        } catch {
+          /* partial write */
+        }
+        stale = age > LOCK_STALE_MS || (pid > 0 && !isProcessAlive(pid) && age > 5_000);
+      } catch {
+        /* lock disappeared */
+      }
+      if (stale) {
+        try { unlinkSync(lockDir); } catch { /* ignore */ }
+        continue;
+      }
+      if (Date.now() - startedAt > timeoutMs) {
+        throw new Error('等待其他安装任务超时，请稍后重试。');
+      }
+      await sleep(LOCK_POLL_MS);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try { unlinkSync(lockDir); } catch { /* ignore */ }
+  }
+}
+
+function ensurePackageJson(dir) {
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'package.json');
+  if (!existsSync(file)) {
+    writeFileSync(file, `${JSON.stringify({
+      name: `sidebench-lsp-${path.basename(dir).toLowerCase()}`,
+      private: true,
+      version: '1.0.0',
+    }, null, 2)}\n`, 'utf8');
+  }
+}
+
+async function installNpm(language, def, lspHome, ctx) {
+  const targetDir = path.join(lspHome, language);
+  ensurePackageJson(targetDir);
+  const npmCli = ctx.npmCli || defaultNpmCli();
+  const command = npmCli || (process.platform === 'win32' ? 'npm.cmd' : 'npm');
+  return withFileLock(
+    path.join(lspHome, '.locks', `${language}.lock`),
+    async () => {
+      const result = await runProcess(command, def.args, {
+        cwd: targetDir,
+        env: ctx.env,
+        timeoutMs: ctx.timeoutMs,
+      });
+      if (!result.ok) {
+        if (result.missing) return fail(language, def.label, '未找到 npm，请确认已安装 Node.js 后再试。');
+        return fail(language, def.label, summarizeError(result, '安装失败'));
+      }
+      const missing = (def.verify || []).filter(
+        (rel) => !isFile(path.join(targetDir, ...rel.split('/'))),
+      );
+      if (missing.length) {
+        return fail(language, def.label, '安装命令已完成，但未找到可用的语言服务器。');
+      }
+      return { ok: true, language, label: def.label, message: def.successMessage, path: targetDir };
+    },
+    ctx.timeoutMs,
+  );
+}
+
+async function installGo(language, def, lspHome, ctx) {
   const go = ctx.goBin || 'go';
   const gobinRes = await runProcess(go, ['env', 'GOBIN'], {
-    cwd: pluginRoot,
+    cwd: lspHome,
     env: ctx.env,
     timeoutMs: Math.min(ctx.timeoutMs || 30_000, 30_000),
   });
@@ -233,14 +350,14 @@ async function installGo(language, def, pluginRoot, ctx) {
     return fail(language, def.label, summarizeError(gobinRes, '读取 Go 环境失败'));
   }
   const gopathRes = await runProcess(go, ['env', 'GOPATH'], {
-    cwd: pluginRoot,
+    cwd: lspHome,
     env: ctx.env,
     timeoutMs: Math.min(ctx.timeoutMs || 30_000, 30_000),
   });
   const gobin = String(gobinRes.stdout || '').trim();
   const gopath = String(gopathRes.stdout || '').trim().split(path.delimiter).filter(Boolean)[0] || '';
   const installRes = await runProcess(go, def.packageArgs, {
-    cwd: pluginRoot,
+    cwd: lspHome,
     env: ctx.env,
     timeoutMs: ctx.timeoutMs,
   });
@@ -255,7 +372,7 @@ async function installGo(language, def, pluginRoot, ctx) {
   candidates.push(path.join(os.homedir(), 'go', 'bin', exe));
   const source = candidates.find(isFile);
   if (!source) return fail(language, def.label, '安装命令已完成，但未找到 gopls 可执行文件。');
-  const targetDir = path.join(pluginRoot, 'bin');
+  const targetDir = path.join(lspHome, 'bin');
   mkdirSync(targetDir, { recursive: true });
   const target = path.join(targetDir, exe);
   try {
@@ -266,10 +383,10 @@ async function installGo(language, def, pluginRoot, ctx) {
   return { ok: true, language, label: def.label, message: def.successMessage, path: target };
 }
 
-async function installRust(language, def, pluginRoot, ctx) {
+async function installRust(language, def, lspHome, ctx) {
   const rustup = ctx.rustupBin || 'rustup';
   const addRes = await runProcess(rustup, ['component', 'add', 'rust-analyzer'], {
-    cwd: pluginRoot,
+    cwd: lspHome,
     env: ctx.env,
     timeoutMs: ctx.timeoutMs,
   });
@@ -278,7 +395,7 @@ async function installRust(language, def, pluginRoot, ctx) {
     return fail(language, def.label, summarizeError(addRes, '安装 rust-analyzer 失败'));
   }
   const whichRes = await runProcess(rustup, ['which', 'rust-analyzer'], {
-    cwd: pluginRoot,
+    cwd: lspHome,
     env: ctx.env,
     timeoutMs: Math.min(ctx.timeoutMs || 30_000, 30_000),
   });
@@ -290,7 +407,7 @@ async function installRust(language, def, pluginRoot, ctx) {
     return fail(language, def.label, '安装命令已完成，但未找到 rust-analyzer 可执行文件。');
   }
   const exe = binaryName(def.binary);
-  const targetDir = path.join(pluginRoot, 'bin');
+  const targetDir = path.join(lspHome, 'bin');
   mkdirSync(targetDir, { recursive: true });
   const target = path.join(targetDir, exe);
   try {
@@ -301,11 +418,12 @@ async function installRust(language, def, pluginRoot, ctx) {
   return { ok: true, language, label: def.label, message: def.successMessage, path: target };
 }
 
+/** Serialize same-language installs in this process as well. */
 const inflight = new Map();
 
 export async function installLanguageServer({
   language,
-  pluginRoot = MODULE_ROOT,
+  lspHome = '',
   npmCli = '',
   goBin = '',
   rustupBin = '',
@@ -315,11 +433,12 @@ export async function installLanguageServer({
   const key = String(language || '').trim().toLowerCase();
   const def = INSTALLERS[key];
   if (!def) return fail(key, '', '该语言暂不支持一键安装语言服务器。');
-  if (inflight.has(key)) {
-    return { ok: false, busy: true, language: key, label: def.label, message: '正在安装中，请稍候。' };
+  const root = path.resolve(lspHome || defaultLspHome(env || process.env));
+  const lockKey = `${key}|${root.toLowerCase()}`;
+  if (inflight.has(lockKey)) {
+    return inflight.get(lockKey);
   }
   const ctx = { npmCli, goBin, rustupBin, env, timeoutMs };
-  const root = path.resolve(pluginRoot || MODULE_ROOT);
   const promise = (async () => {
     try {
       mkdirSync(root, { recursive: true });
@@ -331,10 +450,10 @@ export async function installLanguageServer({
       return fail(key, def.label, `安装失败：${error?.message || error}`);
     }
   })();
-  inflight.set(key, promise);
+  inflight.set(lockKey, promise);
   try {
     return await promise;
   } finally {
-    inflight.delete(key);
+    inflight.delete(lockKey);
   }
 }

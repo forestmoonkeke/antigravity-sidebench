@@ -19,6 +19,7 @@ import { z } from 'zod';
 import {
   assertRepoAllowed,
   gitCommit,
+  gitFetch,
   gitPull,
   gitPush,
   gitRevertWorktree,
@@ -1095,7 +1096,18 @@ async function gitInfoForFolder(folder, allowedRoots, cache) {
     const repoRoot = await assertRepoAllowed(top, allowedRoots);
     if (cache.has(repoRoot)) return cache.get(repoRoot);
     const snap = await gitStatusSnapshot(repoRoot);
-    const info = { repoRoot, branch: snap.branch, changes: snap.changes, dirtyCount: snap.dirtyCount };
+    const info = {
+      repoRoot,
+      branch: snap.branch,
+      changes: snap.changes,
+      dirtyCount: snap.dirtyCount,
+      upstream: snap.upstream,
+      remote: snap.remote,
+      hasRemote: snap.hasRemote,
+      ahead: snap.ahead,
+      behind: snap.behind,
+      behindCommits: snap.behindCommits,
+    };
     cache.set(repoRoot, info);
     return info;
   } catch {
@@ -1763,6 +1775,8 @@ server.registerTool('lsp_install_server', {
     if (!isInstallableLanguage(key)) throw new Error('该语言暂不支持一键安装语言服务器。');
     if (info.key && key !== info.key) throw new Error('所选语言与当前文件不匹配。');
     if (resolveLanguageCommand(key, ctx.roots)) {
+      // An existing session may have crashed or been started before files changed.
+      clearLspFailures(key);
       return {
         content: [{ type: 'text', text: '语言服务器已可用。' }],
         structuredContent: {
@@ -2344,7 +2358,7 @@ server.registerTool('git_commit', {
 
 server.registerTool('git_pull', {
   title: 'Git 拉取',
-  description: '从远程拉取当前分支（git pull --no-rebase，不使用 force）。',
+  description: '从远程拉取当前分支（git pull --no-rebase，不使用 force），返回是否拉取到新提交、更新数量及最新 ahead/behind 状态。',
   inputSchema: { repoRoot: z.string().min(1).max(2000) },
   _meta: agentAndModel,
 }, async ({ repoRoot }) => {
@@ -2352,10 +2366,65 @@ server.registerTool('git_pull', {
     const projects = await loadProjects();
     const allowedRoots = projects.flatMap((p) => p.folders);
     const root = await assertRepoAllowed(repoRoot, allowedRoots);
-    await gitPull(root);
+    const pull = await gitPull(root);
+    const snap = await gitStatusSnapshot(root);
+    let summary = '';
+    if (pull.pulled) {
+      summary = `拉取成功：更新了 ${pull.changedCommits} 个新提交（${pull.changedFiles} 个文件）`;
+    } else if (pull.upToDate) {
+      summary = pull.behind > 0
+        ? `远端分支 ${pull.upstream} 有 ${pull.behind} 个提交，但当前分支未能直接合并更新`
+        : '已是最新：远端没有需要拉取的新提交';
+    } else {
+      summary = '拉取完成';
+    }
+    if (pull.ahead > 0) summary += `；本地领先远端 ${pull.ahead} 个提交`;
+    return {
+      content: [{ type: 'text', text: summary }],
+      structuredContent: { repoRoot: root, ...pull, branch: snap.branch, changes: snap.changes, dirtyCount: snap.dirtyCount, summary },
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('git_fetch', {
+  title: 'Git 获取远端更新',
+  description: '从远程执行 git fetch（不合并到本地工作区），返回最新的领先/落后提交数与远端新提交预览。',
+  inputSchema: {
+    repoRoot: z.string().min(1).max(2000),
+    timeoutMs: z.number().int().min(5000).max(120000).optional(),
+  },
+  _meta: agentAndModel,
+}, async ({ repoRoot, timeoutMs }) => {
+  try {
+    const projects = await loadProjects();
+    const allowedRoots = projects.flatMap((p) => p.folders);
+    const root = await assertRepoAllowed(repoRoot, allowedRoots);
+    await gitFetch(root, timeoutMs ? { timeoutMs } : {});
     const snap = await gitStatusSnapshot(root);
     return {
-      content: [{ type: 'text', text: `拉取完成：${root}` }],
+      content: [{ type: 'text', text: snap.behind > 0 ? `远端有 ${snap.behind} 个新提交可拉取` : '远端状态已刷新' }],
+      structuredContent: { repoRoot: root, ...snap, fetched: true },
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('git_remote_status', {
+  title: 'Git 远端同步状态',
+  description: '读取当前分支相对上游分支的领先（ahead）与落后（behind）提交数，不访问网络。',
+  inputSchema: { repoRoot: z.string().min(1).max(2000) },
+  _meta: appOnly,
+}, async ({ repoRoot }) => {
+  try {
+    const projects = await loadProjects();
+    const allowedRoots = projects.flatMap((p) => p.folders);
+    const root = await assertRepoAllowed(repoRoot, allowedRoots);
+    const snap = await gitStatusSnapshot(root);
+    return {
+      content: [{ type: 'text', text: `ahead ${snap.ahead}, behind ${snap.behind}` }],
       structuredContent: { repoRoot: root, ...snap },
     };
   } catch (error) {
@@ -2373,11 +2442,12 @@ server.registerTool('git_push', {
     const projects = await loadProjects();
     const allowedRoots = projects.flatMap((p) => p.folders);
     const root = await assertRepoAllowed(repoRoot, allowedRoots);
-    await gitPush(root);
+    const push = await gitPush(root);
     const snap = await gitStatusSnapshot(root);
+    const summary = `推送成功${snap.ahead === 0 && snap.behind === 0 ? '，本地与远端已同步' : ''}`;
     return {
-      content: [{ type: 'text', text: `推送完成：${root}` }],
-      structuredContent: { repoRoot: root, ...snap },
+      content: [{ type: 'text', text: summary }],
+      structuredContent: { repoRoot: root, ...snap, summary },
     };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
@@ -2520,21 +2590,22 @@ server.registerTool('git_diff_all', {
 
 server.registerTool('git_log', {
   title: 'Git 提交历史',
-  description: '列出最近提交（hash、作者、时间、说明）。',
+  description: '列出提交记录（hash、作者、时间、说明、分支/tag 标记）。scope 可选 local（当前分支）、remote（远端跟踪分支）或 all（本地+远端）。',
   inputSchema: {
     repoRoot: z.string().min(1).max(2000),
     limit: z.number().int().min(1).max(200).optional(),
+    scope: z.enum(['local', 'remote', 'all']).optional(),
   },
   _meta: agentAndModel,
-}, async ({ repoRoot, limit = 50 }) => {
+}, async ({ repoRoot, limit = 50, scope = 'local' }) => {
   try {
     const projects = await loadProjects();
     const allowedRoots = projects.flatMap((p) => p.folders);
     const root = await assertRepoAllowed(repoRoot, allowedRoots);
-    const commits = await gitLog(root, limit);
+    const data = await gitLog(root, { limit, scope });
     return {
-      content: [{ type: 'text', text: `${commits.length} commits` }],
-      structuredContent: { repoRoot: root, commits },
+      content: [{ type: 'text', text: `${data.commits.length} commits` }],
+      structuredContent: { repoRoot: root, commits: data.commits, scope: data.scope, upstream: data.upstream },
     };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };

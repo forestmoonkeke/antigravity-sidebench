@@ -10,31 +10,78 @@ import { realpath, readFile as readFileFs, rm, stat as statFs } from 'node:fs/pr
 /**
  * @param {string} cwd
  * @param {string[]} args
- * @param {{ allowFail?: boolean }} opts
+ * @param {{ allowFail?: boolean, timeoutMs?: number, env?: Record<string, string> }} opts
  */
 export function runGit(cwd, args, opts = {}) {
+  const timeoutMs = Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : 30_000;
   return new Promise((resolve, reject) => {
     const proc = spawn('git', args, {
       cwd,
       windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: '0',
+        GCM_INTERACTIVE: 'never',
+        GIT_EDITOR: 'true',
+        GIT_MERGE_AUTOEDIT: 'no',
+        ...(process.env.GIT_SSH_COMMAND ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10' }),
+        ...(opts.env || {}),
+      },
     });
     let stdout = '';
     let stderr = '';
+    let settled = false;
+    const timer = timeoutMs > 0
+      ? setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { proc.kill(); } catch { /* ignore */ }
+        reject(new Error('Git 操作超时：远端响应缓慢或需要身份认证，请检查网络连接或先在终端中完成登录。'));
+      }, timeoutMs)
+      : null;
     proc.stdout?.on('data', (d) => { stdout += String(d); });
     proc.stderr?.on('data', (d) => { stderr += String(d); });
     proc.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
       reject(new Error(`无法运行 git：${err.message}`));
     });
     proc.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
       if (code !== 0 && !opts.allowFail) {
-        const msg = (stderr || stdout).trim() || `git 退出码 ${code}`;
-        reject(new Error(msg));
+        const raw = (stderr || stdout).trim() || `git 退出码 ${code}`;
+        reject(new Error(friendlyGitError(raw)));
       } else {
         resolve({ code: code ?? 1, stdout, stderr });
       }
     });
   });
+}
+
+function friendlyGitError(raw) {
+  const text = String(raw || '').trim();
+  if (/There is no tracking information for the current branch/i.test(text)) {
+    return `当前分支未关联远端分支（无 upstream）。请先在终端执行 git branch --set-upstream-to=origin/<分支名> 关联远端。`;
+  }
+  if (/CONFLICT|Automatic merge failed/i.test(text)) {
+    return `拉取产生合并冲突，请在本地解决冲突后再提交（或执行 git merge --abort 取消合并）。\n${text.slice(0, 400)}`;
+  }
+  if (/would be overwritten by merge|Your local changes to the following files/i.test(text)) {
+    return `本地有未提交的修改会被此次拉取覆盖，请先提交或暂存这些改动。\n${text.slice(0, 300)}`;
+  }
+  if (/could not read Username|Authentication failed|Invalid username or password|Permission denied \(publickey\)/i.test(text)) {
+    return `远端身份认证失败，请先在终端中执行一次 git fetch/push 完成登录。\n${text}`;
+  }
+  if (/Could not resolve host|Temporary failure in name resolution/i.test(text)) {
+    return `无法解析远端仓库域名，请检查网络或代理设置。\n${text}`;
+  }
+  if (/Failed to connect|Connection timed out|Operation timed out/i.test(text)) {
+    return `连接远端仓库超时，请检查网络连接。\n${text}`;
+  }
+  return text;
 }
 
 /**
@@ -140,18 +187,36 @@ async function countUntrackedLines(absPath) {
 
 /**
  * @param {string} repoRoot
- * @returns {Promise<{ branch: string, changes: GitChange[], dirtyCount: number }>}
+ * @returns {Promise<{ branch: string, changes: GitChange[], dirtyCount: number, upstream: string, ahead: number, behind: number }>}
  */
 export async function gitStatusSnapshot(repoRoot) {
-  const { stdout: branchOut } = await runGit(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  const branch = branchOut.trim() || 'HEAD';
-
   // 默认会把未跟踪目录折叠成一条（如 `?? docs/`），导致改动文件数与
   // `git diff` / 文件树看到的数量不一致；-uall 展开每个未跟踪文件。
-  const { stdout } = await runGit(repoRoot, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '-uall']);
-  /** @type {GitChange[]} */
+  // `--branch` 同时在首行 `## branch...upstream [ahead X, behind Y]` 给出领先/落后计数，省去额外 git 进程。
+  const [{ stdout }, { stdout: remotesOut }] = await Promise.all([
+    runGit(repoRoot, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-uall']),
+    runGit(repoRoot, ['remote'], { allowFail: true }),
+  ]);
+  const remotes = String(remotesOut || '').split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
+  let branch = 'HEAD';
+  let upstream = '';
+  let ahead = 0;
+  let behind = 0;
+  let behindCommits = [];
   const changes = [];
-  for (const line of stdout.split('\n').filter(Boolean)) {
+  for (const rawLine of stdout.split('\n').filter(Boolean)) {
+    const line = rawLine.replace(/\r$/, '');
+    if (line.startsWith('## ')) {
+      const header = line.slice(3);
+      const parts = header.split('...');
+      branch = (parts[0] || 'HEAD').replace(/^No commits yet on\s+/, '');
+      if (parts[1]) upstream = parts[1].replace(/\s*\[.*\]$/, '').trim();
+      const aheadMatch = header.match(/ahead\s+(\d+)/);
+      const behindMatch = header.match(/behind\s+(\d+)/);
+      if (aheadMatch) ahead = Number.parseInt(aheadMatch[1], 10) || 0;
+      if (behindMatch) behind = Number.parseInt(behindMatch[1], 10) || 0;
+      continue;
+    }
     const row = parsePorcelainLine(line);
     if (!row) continue;
     const abs = path.normalize(path.join(repoRoot, row.rel));
@@ -209,7 +274,79 @@ export async function gitStatusSnapshot(repoRoot) {
     }
   }
 
-  return { branch, changes, dirtyCount };
+  if (behind > 0) {
+    const logRes = await runGit(
+      repoRoot,
+      ['log', '-3', '--pretty=format:%h%x1f%s', `HEAD..${upstream}`],
+      { allowFail: true },
+    );
+    if (logRes.code === 0) {
+      behindCommits = logRes.stdout.split('\n').filter(Boolean).map((entry) => {
+        const [hash, ...rest] = entry.split('\x1f');
+        return { hash, subject: rest.join('\x1f') };
+      });
+    }
+  }
+  const remote = upstream ? upstream.split('/')[0] : (remotes[0] || '');
+  return { branch, upstream, remote, hasRemote: remotes.length > 0, ahead, behind, behindCommits, changes, dirtyCount };
+}
+
+/**
+ * Read-only upstream comparison from locally known refs (no network access).
+ */
+export async function gitUpstreamInfo(repoRoot, branchName = '') {
+  const [{ stdout: branchOut }, { stdout: remotesOut }] = await Promise.all([
+    branchName
+      ? Promise.resolve({ stdout: branchName })
+      : runGit(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true }),
+    runGit(repoRoot, ['remote'], { allowFail: true }),
+  ]);
+  const branch = branchOut.trim() || 'HEAD';
+  const remotes = remotesOut.split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
+  const upstreamRes = await runGit(
+    repoRoot,
+    ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'],
+    { allowFail: true },
+  );
+  const upstream = upstreamRes.code === 0 ? upstreamRes.stdout.trim() : '';
+  let ahead = 0;
+  let behind = 0;
+  let behindCommits = [];
+  if (upstream) {
+    const { stdout, code } = await runGit(
+      repoRoot,
+      ['rev-list', '--left-right', '--count', `HEAD...${upstream}`],
+      { allowFail: true },
+    );
+    if (code === 0) {
+      const [l, r] = stdout.trim().split(/\s+/).map((n) => Number.parseInt(n, 10));
+      ahead = Number.isFinite(l) ? l : 0;
+      behind = Number.isFinite(r) ? r : 0;
+    }
+    if (behind > 0) {
+      const logRes = await runGit(
+        repoRoot,
+        ['log', '-3', '--pretty=format:%h%x1f%s', `HEAD..${upstream}`],
+        { allowFail: true },
+      );
+      if (logRes.code === 0) {
+        behindCommits = logRes.stdout.split('\n').filter(Boolean).map((line) => {
+          const [hash, ...rest] = line.split('\x1f');
+          return { hash, subject: rest.join('\x1f') };
+        });
+      }
+    }
+  }
+  const remote = upstream ? upstream.split('/')[0] : (remotes[0] || '');
+  return {
+    branch,
+    upstream,
+    remote,
+    hasRemote: remotes.length > 0,
+    ahead,
+    behind,
+    behindCommits,
+  };
 }
 
 /**
@@ -236,12 +373,51 @@ export async function gitCommit(repoRoot, message) {
   await runGit(repoRoot, ['commit', '-m', msg]);
 }
 
+export async function gitFetch(repoRoot, { prune = true, timeoutMs = 45_000 } = {}) {
+  const args = ['fetch', '--quiet', ...(prune ? ['--prune'] : [])];
+  const { stdout, stderr } = await runGit(repoRoot, args, { timeoutMs });
+  return { output: `${stdout}\n${stderr}`.trim() };
+}
+
 export async function gitPull(repoRoot) {
-  await runGit(repoRoot, ['pull', '--no-rebase']);
+  const beforeRes = await runGit(repoRoot, ['rev-parse', 'HEAD'], { allowFail: true });
+  const headBefore = beforeRes.code === 0 ? beforeRes.stdout.trim() : '';
+  const { stdout, stderr } = await runGit(repoRoot, ['pull', '--no-rebase', '--no-edit'], {
+    timeoutMs: 120_000,
+  });
+  const afterRes = await runGit(repoRoot, ['rev-parse', 'HEAD'], { allowFail: true });
+  const headAfter = afterRes.code === 0 ? afterRes.stdout.trim() : '';
+  let changedCommits = 0;
+  let changedFiles = 0;
+  if (headBefore && headAfter && headBefore !== headAfter) {
+    const countRes = await runGit(repoRoot, ['rev-list', '--count', `${headBefore}..${headAfter}`], { allowFail: true });
+    changedCommits = Number.parseInt(countRes.stdout.trim(), 10) || 0;
+    const filesRes = await runGit(repoRoot, ['diff', '--name-only', headBefore, headAfter], { allowFail: true });
+    changedFiles = filesRes.stdout.split('\n').filter(Boolean).length;
+  }
+  const up = await gitUpstreamInfo(repoRoot);
+  const output = `${stdout || ''}\n${stderr || ''}`.trim();
+  const upToDate = Boolean(headBefore && headBefore === headAfter && up.behind === 0);
+  return {
+    pulled: !upToDate && (Boolean(headBefore !== headAfter) || changedCommits > 0),
+    upToDate,
+    changedCommits,
+    changedFiles,
+    headBefore,
+    headAfter,
+    output: output.length > 600 ? `${output.slice(0, 600)}…` : output,
+    ...up,
+  };
 }
 
 export async function gitPush(repoRoot) {
-  await runGit(repoRoot, ['push']);
+  const { stdout, stderr } = await runGit(repoRoot, ['push'], { timeoutMs: 120_000 });
+  const up = await gitUpstreamInfo(repoRoot);
+  const output = `${stdout || ''}\n${stderr || ''}`.trim();
+  return {
+    output: output.length > 600 ? `${output.slice(0, 600)}…` : output,
+    ...up,
+  };
 }
 
 /** Discard worktree changes for one file (not unstage). */
@@ -494,23 +670,64 @@ export async function gitAllDiffSides(repoRoot, opts = {}) {
 
 /**
  * @param {string} repoRoot
- * @param {number} [limit]
+ * @param {number|{ limit?: number, scope?: 'local'|'remote'|'all' }} [options]
  */
-export async function gitLog(repoRoot, limit = 50) {
-  const { stdout } = await runGit(repoRoot, [
+export async function gitLog(repoRoot, options = 50) {
+  const opts = typeof options === 'number' ? { limit: options } : (options || {});
+  const limit = Math.max(1, Math.min(300, Number(opts.limit) || 50));
+  const scope = ['local', 'remote', 'all'].includes(opts.scope) ? opts.scope : 'local';
+  const up = await gitUpstreamInfo(repoRoot);
+
+  let revArgs = ['HEAD'];
+  if (scope === 'remote') {
+    revArgs = up.upstream
+      ? [up.upstream]
+      : ['--exclude=refs/remotes/*/HEAD', '--remotes'];
+  } else if (scope === 'all') {
+    revArgs = ['--exclude=refs/remotes/*/HEAD', '--all'];
+  }
+
+  const { stdout, code } = await runGit(repoRoot, [
     'log',
     `-${limit}`,
     '--date=iso-strict',
-    '--pretty=format:%H%x1f%an%x1f%ad%x1f%s',
-  ]);
-  return stdout
+    '--pretty=format:%H%x1f%an%x1f%ad%x1f%D%x1f%s',
+    ...revArgs,
+  ], { allowFail: true });
+
+  if (code !== 0 && scope !== 'local') {
+    // e.g. repository with no remote-tracking refs yet
+    return { commits: [], upstream: up.upstream, scope };
+  }
+
+  const commits = stdout
     .split('\n')
     .filter(Boolean)
     .map((line) => {
       const parts = line.split('\x1f');
-      const [hash, author, date, ...rest] = parts;
-      return { hash, author, date, subject: rest.join('\x1f') || '' };
+      const [hash, author, date, decorations, ...rest] = parts;
+      const refs = String(decorations || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => s.replace(/^HEAD ->\s*/, '').replace(/^tag:\s*/, ''));
+      return {
+        hash,
+        author,
+        date,
+        subject: rest.join('\x1f') || '',
+        refs: [...new Set(refs)],
+      };
     });
+
+  // Mark which commits are already reachable from local HEAD (no network).
+  const headRes = await runGit(repoRoot, ['rev-list', '-n', '500', 'HEAD'], { allowFail: true });
+  const localHashes = new Set(
+    (headRes.code === 0 ? headRes.stdout : '').split('\n').map((s) => s.trim()).filter(Boolean),
+  );
+  for (const c of commits) c.inLocal = localHashes.has(c.hash);
+
+  return { commits, upstream: up.upstream, scope };
 }
 
 /**
@@ -554,7 +771,17 @@ export async function gitListBranches(repoRoot) {
     if (cur) current = name;
     branches.push({ name, current: cur });
   }
-  return { current, branches };
+  const { stdout: remoteOut } = await runGit(
+    repoRoot,
+    ['for-each-ref', '--format=%(refname:short)', 'refs/remotes'],
+    { allowFail: true },
+  );
+  const remoteBranches = remoteOut
+    .split('\n')
+    .map((s) => s.trim())
+    .filter((s) => s && !s.endsWith('/HEAD'));
+  const up = await gitUpstreamInfo(repoRoot);
+  return { current, branches, remoteBranches, upstream: up.upstream, ahead: up.ahead, behind: up.behind, hasRemote: up.hasRemote };
 }
 
 export async function gitCheckout(repoRoot, branch) {

@@ -208,6 +208,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
     source: 'fallback',
     server: '',
     installHint: '',
+    missing: false,
     error: '',
     loading: false,
     stale: true,
@@ -285,6 +286,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
     outlineState.source = result?.source || 'fallback';
     outlineState.server = result?.server || '';
     outlineState.installHint = result?.installHint || '';
+    outlineState.missing = Boolean(result?.missing);
     outlineState.error = result?.error || '';
     outlineState.loading = false;
     outlineState.stale = false;
@@ -303,6 +305,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
     outlineState.source = 'fallback';
     outlineState.server = '';
     outlineState.installHint = '';
+    outlineState.missing = false;
     outlineState.error = '';
     outlineState.loading = false;
     outlineState.stale = true;
@@ -671,6 +674,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
     let installLabel = '';
     let installHint = '';
     let installable = false;
+    let isMissing = true;
     if (activeTab === 'outline') {
       if (outlineState.loading && outlineState.absKey === activeKey) {
         parts.push('正在加载大纲…');
@@ -684,10 +688,15 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
           installLabel = outlineState.languageLabel || '';
           installHint = outlineState.installHint || '';
           installable = Boolean(outlineState.installable && installLanguage);
-          if (installable) {
-            parts.push(installLabel ? `未检测到 ${installLabel} 语言服务器` : '未检测到语言服务器');
-          } else if (installHint) {
-            parts.push(`未检测到语言服务器，安装方式：${installHint}`);
+          isMissing = outlineState.missing !== false;
+          if (isMissing) {
+            if (installable) {
+              parts.push(installLabel ? `未检测到 ${installLabel} 语言服务器` : '未检测到语言服务器');
+            } else if (installHint) {
+              parts.push(`未检测到语言服务器，安装方式：${installHint}`);
+            }
+          } else if (!outlineState.error) {
+            parts.push(`${installLabel || '语言服务器'} 连接异常，可尝试重新安装`);
           }
         }
       } else {
@@ -704,10 +713,15 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
         installLabel = entry.languageLabel || '';
         installHint = entry.installHint || '';
         installable = Boolean(entry.installable && installLanguage);
-        if (installable) {
-          parts.push(installLabel ? `未检测到 ${installLabel} 语言服务器` : '未检测到语言服务器');
-        } else if (installHint) {
-          parts.push(`未检测到语言服务器，安装方式：${installHint}`);
+        isMissing = entry.missing !== false;
+        if (isMissing) {
+          if (installable) {
+            parts.push(installLabel ? `未检测到 ${installLabel} 语言服务器` : '未检测到语言服务器');
+          } else if (installHint) {
+            parts.push(`未检测到语言服务器，安装方式：${installHint}`);
+          }
+        } else if (!entry.error) {
+          parts.push(`${installLabel || '语言服务器'} 连接异常，可尝试重新安装`);
         }
       }
     }
@@ -729,7 +743,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
       const iconNode = iconEl('download');
       if (iconNode) btn.append(iconNode);
       const labelEl = document.createElement('span');
-      labelEl.textContent = installState?.busy ? '正在安装…' : '一键安装';
+      labelEl.textContent = installState?.busy ? '正在安装…' : (isMissing ? '一键安装' : '重新安装');
       btn.append(labelEl);
       const targetName = installLabel || installLanguage;
       btn.title = installHint || `安装 ${targetName} 语言服务器`;
@@ -801,6 +815,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
         outlineState.source = 'fallback';
         outlineState.server = '';
         outlineState.installHint = '';
+        outlineState.missing = false;
         outlineState.error = error?.message || '加载大纲失败';
         outlineState.loading = false;
         outlineState.stale = false;
@@ -835,6 +850,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
       lsp: prev?.lsp ?? false,
       server: prev?.server || '',
       installHint: prev?.installHint || '',
+      missing: Boolean(prev?.missing),
       error: '',
       loading: true,
       at: prev?.at || 0,
@@ -860,6 +876,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
           lsp: lspState,
           server: result?.server || '',
           installHint: result?.installHint || '',
+          missing: Boolean(result?.missing),
           error: result?.error || '',
           loading: false,
           at: Date.now(),
@@ -877,6 +894,7 @@ export function createLspController({ callTool, onOpenLocation, onToast, getEdit
           lsp: false,
           server: '',
           installHint: '',
+          missing: false,
           error: error?.message || '读取诊断失败',
           loading: false,
           at: Date.now(),

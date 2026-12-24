@@ -79,6 +79,12 @@ const el = {
   tabDiff: $('tabDiff'),
   tabHistory: $('tabHistory'),
   paneEditor: $('paneEditor'),
+  historySyncLabel: $('historySyncLabel'),
+  historyFetchBtn: $('historyFetchBtn'),
+  historyRemoteBanner: $('historyRemoteBanner'),
+  navBackBtn: $('navBackBtn'),
+  navForwardBtn: $('navForwardBtn'),
+  navHistoryTools: $('navHistoryTools'),
   fileTabsBar: $('fileTabsBar'),
   viewToggle: $('viewToggle'),
   viewSourceBtn: $('viewSourceBtn'),
@@ -176,6 +182,8 @@ const state = {
   dirCache: new Map(),
   /** 正在请求子项的目录 key */
   dirLoading: new Set(),
+  /** pathKey(abs) → { lineNumber, column, scrollTop, scrollLeft } 各文件最后浏览位置 */
+  editorViewStates: new Map(),
   openAbs: '',
   version: '',
   dirty: false,
@@ -215,6 +223,19 @@ const state = {
   historyRepo: '',
   historyRepos: [],
   historyCommits: [],
+  historyScope: 'all',
+  historySync: null,
+  historyFetchSeq: 0,
+  /** repoKey → { text, kind, at } 最近一次拉取/获取/推送的结果，保留在面板里 */
+  scmLastResult: new Map(),
+  scmPullBusy: new Set(),
+  scmFetchBusy: new Set(),
+  gitAutoFetchTimer: null,
+  /** 编辑器前进/后退导航栈 */
+  navHistory: [],
+  navIndex: -1,
+  navSuppress: false,
+  navTrackingDepth: 0,
   selectedCommit: '',
   checkoutPending: null,
   /** Last diff payload for re-layout / option toggles */
@@ -550,11 +571,150 @@ function afterTerminalSidebarLayout() {
   requestAnimationFrame(() => termManager?.onWindowResize?.());
 }
 
+function updateNavButtons() {
+  const backEnabled = state.navIndex > 0;
+  const forwardEnabled = state.navIndex >= 0 && state.navIndex < state.navHistory.length - 1;
+  if (el.navBackBtn) el.navBackBtn.disabled = !backEnabled;
+  if (el.navForwardBtn) el.navForwardBtn.disabled = !forwardEnabled;
+}
+
+function captureLiveNavEntry() {
+  if (!state.openAbs || state.docKind === 'image' || state.viewMode !== 'editor') return null;
+  const vs = codeEditor?.saveViewState?.() || { lineNumber: 1, column: 1, scrollTop: 0, scrollLeft: 0 };
+  return {
+    abs: state.openAbs,
+    line: vs.lineNumber || 1,
+    column: vs.column || 1,
+    scrollTop: vs.scrollTop || 0,
+  };
+}
+
+function recordNavigationStart() {
+  if (state.navSuppress || !state.openAbs) return;
+  const cur = captureLiveNavEntry();
+  if (!cur) return;
+  // Update existing current slot with live cursor so Forward comes back to latest place in this file
+  if (state.navIndex >= 0 && state.navIndex < state.navHistory.length) {
+    state.navHistory[state.navIndex] = cur;
+  } else {
+    state.navHistory.push(cur);
+  }
+  // Truncate forward branch so new navigation creates a clean history branch
+  state.navHistory = state.navHistory.slice(0, state.navIndex + 1);
+  // Avoid pushing duplicate of immediately preceding slot if it's the same file & close line
+  const prev = state.navHistory[state.navHistory.length - 1];
+  if (prev && pathEquals(prev.abs, cur.abs) && Math.abs(prev.line - cur.line) <= 1) {
+    state.navHistory[state.navHistory.length - 1] = cur;
+    state.navIndex = state.navHistory.length - 1;
+  } else {
+    state.navHistory.push(cur);
+    state.navIndex = state.navHistory.length - 1;
+  }
+  if (state.navHistory.length > 200) {
+    state.navHistory.splice(0, state.navHistory.length - 200);
+    state.navIndex = state.navHistory.length - 1;
+  }
+  updateNavButtons();
+}
+
+function recordNavigationArrival() {
+  if (state.navSuppress || !state.openAbs || state.viewMode !== 'editor') {
+    updateNavButtons();
+    return;
+  }
+  const after = captureLiveNavEntry();
+  if (!after) { updateNavButtons(); return; }
+  const top = state.navHistory[state.navIndex];
+  if (!top || !pathEquals(top.abs, after.abs) || Math.abs(top.line - after.line) > 1) {
+    state.navHistory.push(after);
+    state.navIndex = state.navHistory.length - 1;
+    if (state.navHistory.length > 200) {
+      state.navHistory.shift();
+      state.navIndex -= 1;
+    }
+  } else {
+    state.navHistory[state.navIndex] = after;
+  }
+  updateNavButtons();
+}
+
+async function trackNavJump(fn) {
+  const outer = state.navTrackingDepth === 0;
+  if (outer) recordNavigationStart();
+  state.navTrackingDepth += 1;
+  try {
+    await fn();
+  } finally {
+    state.navTrackingDepth -= 1;
+    if (outer) recordNavigationArrival();
+  }
+}
+
+async function goNavHistory(delta) {
+  const next = state.navIndex + delta;
+  if (next < 0 || next >= state.navHistory.length) return;
+  // Save live position of the slot we're leaving (e.g. user scrolled after arriving)
+  const live = captureLiveNavEntry();
+  if (live && state.navHistory[state.navIndex] && pathEquals(state.navHistory[state.navIndex].abs, live.abs)) {
+    state.navHistory[state.navIndex] = live;
+  }
+  const target = state.navHistory[next];
+  state.navIndex = next;
+  updateNavButtons();
+  state.navSuppress = true;
+  try {
+    if (!pathEquals(target.abs, state.openAbs)) {
+      const owner = state.groups.find((g) => isAbsInProject(target.abs, g));
+      if (owner && owner.id !== state.selectedProjectId) switchProjectContext(owner.id);
+      // A tab cached in another project's session still opens cleanly in current context:
+      await requestOpenFile(target.abs, { pinned: true });
+    }
+    switchViewMode('editor');
+    switchSurfaceMode('editor');
+    if (canPreviewInPlace(target.abs) && state.fileView !== 'source') {
+      state.fileView = 'source';
+      applyFileView();
+    }
+    if (codeEditor?.editor) {
+      const ed = codeEditor.editor;
+      ed.revealLineInCenter?.(target.line);
+      editorRevealPositionOnly(target.line, target.column);
+      if (target.scrollTop > 0) ed.setScrollTop(target.scrollTop);
+      ed.focus();
+    }
+  } catch {
+    /* ignore missing file during back/forward */
+  } finally {
+    state.navSuppress = false;
+    updateNavButtons();
+  }
+}
+
+function editorRevealPositionOnly(line, column) {
+  const editor = codeEditor?.editor;
+  if (!editor) return;
+  const model = editor.getModel();
+  if (!model) return;
+  const ln = Math.min(Math.max(1, line || 1), model.getLineCount());
+  const col = Math.min(Math.max(1, column || 1), model.getLineMaxColumn(ln));
+  editor.setPosition({ lineNumber: ln, column: col });
+}
+
 function toast(message, options = {}) {
-  const { actionLabel = '', onAction = null, duration = actionLabel ? 6000 : 2800 } = options;
-  if (el.toastText) el.toastText.textContent = message;
-  else el.toast.textContent = message;
+  const msg = String(message || '').trim();
+  let { kind = '' } = options;
+  if (!kind) {
+    kind = /失败|错误|超时|无法|冲突|认证|未关联/.test(msg) ? 'error' : '';
+  }
+  const duration = options.duration
+    ?? (options.actionLabel ? 8000 : kind === 'error' ? 9000 : 4200);
+  el.toast.classList.remove('is-error', 'is-success');
+  if (kind === 'error') el.toast.classList.add('is-error');
+  else if (kind === 'success') el.toast.classList.add('is-success');
+  if (el.toastText) el.toastText.textContent = msg;
+  else el.toast.textContent = msg;
   if (el.toastAction) {
+    const { actionLabel = '', onAction = null } = options;
     if (actionLabel) {
       el.toastAction.textContent = actionLabel;
       el.toastAction.classList.remove('hidden');
@@ -1062,11 +1222,18 @@ function patchGitInGroups(repoRoot, snap) {
   for (const group of state.groups) {
     for (const folderEntry of group.folders) {
       if (folderEntry.git && repoKey(folderEntry.git.repoRoot) === key) {
+        const prev = folderEntry.git;
         folderEntry.git = {
           repoRoot: snap.repoRoot || repoRoot,
-          branch: snap.branch,
-          changes: snap.changes ?? [],
-          dirtyCount: snap.dirtyCount ?? (snap.changes?.length ?? 0),
+          branch: snap.branch ?? prev.branch,
+          changes: snap.changes ?? prev.changes ?? [],
+          dirtyCount: snap.dirtyCount ?? (snap.changes?.length ?? prev.dirtyCount ?? 0),
+          upstream: snap.upstream ?? prev.upstream ?? '',
+          remote: snap.remote ?? prev.remote ?? '',
+          hasRemote: snap.hasRemote ?? prev.hasRemote ?? false,
+          ahead: snap.ahead ?? prev.ahead ?? 0,
+          behind: snap.behind ?? prev.behind ?? 0,
+          behindCommits: snap.behindCommits ?? prev.behindCommits ?? [],
         };
       }
     }
@@ -1224,6 +1391,7 @@ function updatePaneTabs() {
   el.paneEditor.classList.toggle('hidden', state.viewMode !== 'editor');
   el.paneDiff.classList.toggle('hidden', state.viewMode !== 'diff');
   el.paneHistory.classList.toggle('hidden', state.viewMode !== 'history');
+  if (state.viewMode === 'history') renderHistorySyncChrome();
   el.lspOutlineBtn?.closest('.pane-lsp-tools')?.classList.toggle('hidden', state.viewMode !== 'editor');
   updateViewToggle();
 }
@@ -1453,7 +1621,7 @@ async function openGitDiff({ repoRoot, abs, mode = 'worktree', commit }) {
   }
 }
 
-async function openHistoryForRepo(repoRoot) {
+async function openHistoryForRepo(repoRoot, { fetchRemote = true } = {}) {
   if (!repoRoot) return;
   // 先切换视图并显示即时反馈，再异步加载（避免 MCP 冷启动时看似无响应）。
   state.historyRepo = repoRoot;
@@ -1465,20 +1633,244 @@ async function openHistoryForRepo(repoRoot) {
   el.historyList.replaceChildren();
   el.historyList.append(loadingInline('正在加载提交历史…', { className: 'loading-inline--stretch hint' }));
   try {
-    const data = await callTool('git_log', { repoRoot, limit: 80 });
+    const [status, data] = await Promise.all([
+      callTool('git_remote_status', { repoRoot }).catch(() => null),
+      callTool('git_log', { repoRoot, limit: 80, scope: state.historyScope }),
+    ]);
+    if (!pathEquals(state.historyRepo, repoRoot)) return;
+    if (status) {
+      state.historySync = status;
+      patchGitInGroups(repoRoot, status);
+    }
     state.historyCommits = data.commits ?? [];
+    state.historyUpstream = data.upstream || status?.upstream || '';
     state.selectedCommit = '';
     renderHistoryRepos();
     renderHistoryList();
+    renderHistorySyncChrome();
     setStatus(`${state.historyCommits.length} 条提交`);
     if (state.historyCommits.length) {
       await selectHistoryCommit(state.historyCommits[0].hash);
+    } else {
+      el.historyMeta.textContent = state.historyScope === 'remote'
+        ? '远端跟踪分支暂无提交，或尚未获取远端记录'
+        : '该仓库尚无提交记录';
+      el.historyFiles.replaceChildren();
+      el.historyPatch.textContent = '';
     }
   } catch (error) {
-    toast(error.message || '读取历史失败');
+    toast(error.message || '读取历史失败', { kind: 'error' });
   } finally {
     finishAction();
   }
+  if (fetchRemote) void fetchRemoteForRepo(repoRoot, { silent: true, reloadHistory: true });
+}
+
+function renderHistorySyncChrome() {
+  if (!el.historySyncLabel) return;
+  for (const btn of document.querySelectorAll('[data-history-scope]')) {
+    const active = btn.dataset.historyScope === state.historyScope;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  const sync = state.historySync;
+  const upstream = sync?.upstream || state.historyUpstream || '';
+  if (!sync) {
+    el.historySyncLabel.textContent = '正在检查远端状态…';
+  } else if (upstream) {
+    const parts = [upstream];
+    if (sync.behind > 0) parts.push(`落后 ${sync.behind}`);
+    if (sync.ahead > 0) parts.push(`领先 ${sync.ahead}`);
+    if (!sync.behind && !sync.ahead) parts.push('已同步');
+    el.historySyncLabel.textContent = parts.join(' · ');
+  } else {
+    el.historySyncLabel.textContent = sync.hasRemote ? '当前分支未关联远端分支' : '本地仓库（无远端）';
+  }
+
+  const banner = el.historyRemoteBanner;
+  if (!banner) return;
+  banner.replaceChildren();
+  if (!sync || !(sync.behind > 0) || state.viewMode !== 'history') {
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.classList.remove('hidden');
+  const text = document.createElement('span');
+  text.className = 'banner-text';
+  const preview = sync.behindCommits?.[0]?.subject ? `（最新：${sync.behindCommits[0].subject}）` : '';
+  text.textContent = `远端 ${upstream || '分支'} 有 ${sync.behind} 个新提交尚未拉取到本地${preview}`;
+  banner.append(text);
+
+  const pullBtn = document.createElement('button');
+  pullBtn.type = 'button';
+  pullBtn.className = 'primary';
+  pullBtn.textContent = state.scmPullBusy.has(repoKey(state.historyRepo)) ? '拉取中…' : '拉取';
+  pullBtn.disabled = state.scmPullBusy.has(repoKey(state.historyRepo));
+  pullBtn.addEventListener('click', () => void runRepoPull(state.historyRepo, { fromHistory: true }));
+  banner.append(pullBtn);
+}
+
+async function fetchRemoteForRepo(repoRoot, { silent = true, reloadHistory = false } = {}) {
+  const key = repoKey(repoRoot);
+  if (state.scmFetchBusy.has(key)) return null;
+  state.scmFetchBusy.add(key);
+  try {
+    const data = await callTool('git_fetch', { repoRoot, timeoutMs: 30000 });
+    patchGitInGroups(repoRoot, data);
+    if (pathEquals(state.historyRepo, repoRoot)) {
+      state.historySync = data;
+      state.historyUpstream = data.upstream || state.historyUpstream || '';
+    }
+    const text = data.behind > 0
+      ? `远端有 ${data.behind} 个新提交可拉取（${data.upstream}）`
+      : `已是最新，与 ${data.upstream || '远端'} 同步`;
+    // 只有手动刷新或发现远端新提交时才更新 SCM 提示，避免后台检查覆盖「拉取成功/失败」结果。
+    if (!silent || data.behind > 0) {
+      state.scmLastResult.set(key, { text, kind: data.behind > 0 ? 'info' : 'ok', at: Date.now() });
+    }
+    renderTree();
+    renderHistorySyncChrome();
+    if (reloadHistory && state.viewMode === 'history' && pathEquals(state.historyRepo, repoRoot)) {
+      const log = await callTool('git_log', { repoRoot, limit: 80, scope: state.historyScope }).catch(() => null);
+      if (log && pathEquals(state.historyRepo, repoRoot)) {
+        const selected = state.selectedCommit;
+        state.historyCommits = log.commits ?? [];
+        if (!state.historyCommits.some((c) => c.hash === selected)) {
+          state.selectedCommit = state.historyCommits[0]?.hash || '';
+        }
+        renderHistoryList();
+        if (state.selectedCommit) await selectHistoryCommit(state.selectedCommit);
+      }
+    }
+    if (!silent) {
+      toast(text, { kind: data.behind > 0 ? 'success' : '' });
+    }
+    return data;
+  } catch (error) {
+    const msg = error.message || '检查远端失败';
+    if (!silent) {
+      state.scmLastResult.set(key, { text: `检查远端失败：${msg}`, kind: 'error', at: Date.now() });
+      toast(msg, { kind: 'error' });
+    }
+    renderTree();
+    return null;
+  } finally {
+    state.scmFetchBusy.delete(key);
+    renderTree();
+    renderHistorySyncChrome();
+  }
+}
+
+async function runRepoPull(repoRoot, { fromHistory = false } = {}) {
+  if (!repoRoot) return;
+  const key = repoKey(repoRoot);
+  if (state.scmPullBusy.has(key)) return;
+  state.scmPullBusy.add(key);
+  state.scmLastResult.set(key, { text: '正在拉取远端更新（git pull）…', kind: 'busy', at: Date.now() });
+  renderTree();
+  renderHistorySyncChrome();
+  startAction('正在拉取远端更新…');
+  try {
+    const result = await callTool('git_pull', { repoRoot });
+    patchGitInGroups(repoRoot, result);
+    if (pathEquals(state.historyRepo, repoRoot)) state.historySync = { ...(state.historySync || {}), ...result };
+    const summary = result.summary
+      || (result.pulled ? `拉取成功：更新了 ${result.changedCommits} 个新提交` : '拉取完成：当前已是最新');
+    state.scmLastResult.set(key, { text: summary, kind: 'ok', at: Date.now(), detail: result.output || '' });
+    if (result.pulled) {
+      // 仅对未修改的已打开标签失效缓存并重载当前文件
+      for (const sess of state.tabSessions.values()) {
+        for (const rec of sess.tabs) {
+          const k = pathKey(rec.abs);
+          const rk = pathKey(repoRoot);
+          if ((k === rk || k.startsWith(`${rk}/`)) && !rec.cache?.dirty) rec.cache = null;
+        }
+      }
+      if (state.openAbs) {
+        const ok = pathKey(state.openAbs).startsWith(`${pathKey(repoRoot)}/`);
+        if (ok && !state.dirty) {
+          try {
+            const doc = await callTool('read_file', { abs: state.openAbs });
+            applyDocToEditor(state.openAbs, doc.content);
+            state.version = doc.version;
+            state.conflicted = false;
+            el.save.disabled = true;
+            setFileState(basename(doc.abs), 'saved');
+          } catch { /* file deleted */ }
+        }
+      }
+    }
+    // 先关掉加载遮罩再弹提示，保证提示清晰可见
+    finishAction();
+    toast(summary, { kind: 'success', duration: result.pulled ? 6000 : 4500 });
+    if (result.output && !result.upToDate) {
+      setStatus(summary);
+    }
+    await loadAll(true);
+    if (state.viewMode === 'history' && pathEquals(state.historyRepo, repoRoot)) {
+      await openHistoryForRepo(repoRoot, { fetchRemote: false });
+    } else {
+      renderTree();
+      renderHistorySyncChrome();
+    }
+  } catch (error) {
+    finishAction();
+    const msg = error.message || '拉取失败';
+    state.scmLastResult.set(key, { text: `拉取失败：${msg}`, kind: 'error', at: Date.now() });
+    renderTree();
+    renderHistorySyncChrome();
+    toast(`拉取失败：${msg}`, { kind: 'error', duration: 10000 });
+  } finally {
+    state.scmPullBusy.delete(key);
+    finishAction();
+    renderTree();
+    renderHistorySyncChrome();
+  }
+}
+
+function collectGitRepos() {
+  const seen = new Map();
+  for (const group of state.groups ?? []) {
+    for (const entry of group.folders ?? []) {
+      if (!entry.git?.repoRoot) continue;
+      const key = repoKey(entry.git.repoRoot);
+      if (!seen.has(key)) seen.set(key, entry.git);
+    }
+  }
+  return [...seen.values()];
+}
+
+async function runBackgroundGitFetch({ force = false, notifyNew = false } = {}) {
+  const repos = collectGitRepos().filter((g) => g.hasRemote !== false);
+  if (!repos.length) return;
+  for (const git of repos) {
+    const key = repoKey(git.repoRoot);
+    if (state.scmFetchBusy.has(key) || state.scmPullBusy.has(key)) continue;
+    const prevBehind = git.behind || 0;
+    const data = await fetchRemoteForRepo(git.repoRoot, { silent: true, reloadHistory: false }).catch(() => null);
+    if (notifyNew && data?.behind > prevBehind && document.visibilityState !== 'hidden' && !(state.viewMode === 'history' && pathEquals(state.historyRepo, git.repoRoot))) {
+      toast(`${basename(git.repoRoot)}（${git.branch}）远端有 ${data.behind} 个新提交，可点击拉取`, {
+        duration: 6000,
+      });
+    }
+  }
+}
+
+function startGitAutoFetch() {
+  if (state.gitAutoFetchTimer) clearInterval(state.gitAutoFetchTimer);
+  // 打开面板 8 秒后开始第一次远端检查，之后每 3 分钟检查一次；切回窗口时若超过 2 分钟未检查也补查。
+  let lastRun = 0;
+  const run = (notifyNew) => {
+    if (document.visibilityState === 'hidden') return;
+    if (Date.now() - lastRun < 60_000) return;
+    lastRun = Date.now();
+    void runBackgroundGitFetch({ notifyNew });
+  };
+  setTimeout(() => { lastRun = Date.now(); void runBackgroundGitFetch({ notifyNew: false }); }, 8000);
+  state.gitAutoFetchTimer = setInterval(() => run(true), 3 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastRun > 2 * 60 * 1000) run(true);
+  });
 }
 
 function setHistoryRepoSelectOpen(open) {
@@ -1592,7 +1984,9 @@ function renderHistoryList() {
   if (!state.historyCommits.length) {
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = '暂无提交';
+    hint.textContent = state.historyScope === 'remote'
+      ? '远端暂无记录，可点击右上角刷新检查远端更新'
+      : '暂无提交';
     el.historyList.append(hint);
     el.historyMeta.textContent = '该仓库尚无提交记录';
     return;
@@ -1600,7 +1994,7 @@ function renderHistoryList() {
   for (const c of state.historyCommits) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'history-item';
+    btn.className = `history-item${c.inLocal === false ? ' not-in-local' : ''}`;
     if (c.hash === state.selectedCommit) btn.classList.add('active');
     const subject = document.createElement('span');
     subject.className = 'subject';
@@ -1619,6 +2013,25 @@ function renderHistoryList() {
     when.title = c.date || '';
     meta.append(hash, who, when);
     btn.append(subject, meta);
+    const refs = Array.isArray(c.refs) ? c.refs : [];
+    if (state.historyScope !== 'local' || refs.length || c.inLocal === false) {
+      const refsRow = document.createElement('div');
+      refsRow.className = 'refs';
+      for (const r of refs.slice(0, 4)) {
+        const chip = document.createElement('span');
+        const isRemoteRef = /^(origin|upstream)\//.test(r) || r.includes('/');
+        chip.className = `history-ref-chip${isRemoteRef ? ' remote' : ''}`;
+        chip.textContent = r;
+        refsRow.append(chip);
+      }
+      if (c.inLocal === false) {
+        const pending = document.createElement('span');
+        pending.className = 'history-ref-chip pending';
+        pending.textContent = '远端未拉取';
+        refsRow.append(pending);
+      }
+      btn.append(refsRow);
+    }
     btn.addEventListener('click', () => void selectHistoryCommit(c.hash));
     el.historyList.append(btn);
   }
@@ -1761,7 +2174,27 @@ function buildBranchPicker(git) {
   const chevron = document.createElement('span');
   chevron.className = 'select-chevron';
   chevron.append(iconEl('chevrons-up-down'));
-  btn.append(label, chevron);
+  btn.append(label);
+  if (git.ahead > 0 || git.behind > 0) {
+    const badges = document.createElement('span');
+    badges.className = 'branch-sync-badges';
+    if (git.behind > 0) {
+      const b = document.createElement('span');
+      b.className = 'behind';
+      b.textContent = `↓${git.behind}`;
+      badges.append(b);
+    }
+    if (git.ahead > 0) {
+      const a = document.createElement('span');
+      a.className = 'ahead';
+      a.textContent = `↑${git.ahead}`;
+      badges.append(a);
+    }
+    badges.title = `相对 ${git.upstream || '远端'}：领先 ${git.ahead} 个提交，落后 ${git.behind} 个提交`;
+    btn.append(badges);
+  }
+  btn.title = `当前分支：${git.branch || '未知'}（选择以切换）${git.upstream ? ` · 上游 ${git.upstream}` : ''}`;
+  btn.append(chevron);
 
   const list = document.createElement('div');
   list.className = 'select-list scm-branch-list';
@@ -2283,6 +2716,7 @@ function tabShowsDirty(rec) {
 
 function flushEditorToTabRecord() {
   if (!state.openAbs) return;
+  saveEditorViewStateFor(state.openAbs);
   const rec = findTabRecord(state.openAbs);
   if (!rec) return;
   rec.cache = {
@@ -2387,6 +2821,7 @@ async function ensureCanLeaveActiveFile() {
 }
 
 async function restoreEditorFromCache(abs, cache) {
+  saveEditorViewStateFor(state.openAbs);
   state.openAbs = abs;
   state.version = cache.version || '';
   state.dirty = cache.dirty;
@@ -2414,6 +2849,7 @@ async function restoreEditorFromCache(abs, cache) {
   refreshFileStateLabel();
   setStatus(abs);
   renderTree();
+  restoreEditorViewStateFor(abs);
   if (state.fileView === 'source') codeEditor.focus();
 }
 
@@ -2470,6 +2906,17 @@ async function closeFileTab(abs) {
 }
 
 async function requestOpenFile(abs, { pinned = true } = {}) {
+  if (!abs) return;
+  if (!state.navSuppress && state.navTrackingDepth === 0 && (!state.openAbs || !pathEquals(abs, state.openAbs))) {
+    await trackNavJump(async () => {
+      await openFileTabImpl(abs, pinned);
+    });
+    return;
+  }
+  await openFileTabImpl(abs, pinned);
+}
+
+async function openFileTabImpl(abs, pinned) {
   if (!abs) return;
   const sess = getCurrentProjectSession();
   if (!sess) return;
@@ -2939,12 +3386,24 @@ function buildScmPanel(git) {
     actions.append(
       scmLabeledButton('plus', '暂存所选', '暂存勾选的文件', () => void scmStageSelected(git.repoRoot)),
       scmLabeledButton('git-commit-horizontal', '提交', '提交已暂存的更改（勾选的文件会先暂存）', () => void scmCommit(git.repoRoot), 'primary'),
-      scmLabeledButton('download', '拉取', '从远端拉取', () => void scmPull(git.repoRoot)),
+      scmLabeledButton('download', git.behind > 0 ? `拉取 (${git.behind})` : '拉取', git.upstream ? `从 ${git.upstream} 拉取更新` : '从远端拉取', () => void scmPull(git.repoRoot), git.behind > 0 ? 'primary' : ''),
       scmLabeledButton('upload', '推送', '推送到远端', () => void scmPush(git.repoRoot)),
       scmLabeledButton('history', '历史', '查看提交历史', () => void openHistoryForRepo(git.repoRoot)),
       scmLabeledButton('git-compare-arrows', '全部对比', '查看仓库所有未提交改动', () => void openAllGitDiff({ repoRoot: git.repoRoot, mode: 'worktree' })),
     );
     body.append(msg, actions);
+
+    const syncBar = buildScmSyncBar(git);
+    if (syncBar) body.append(syncBar);
+
+    const lastResult = state.scmLastResult.get(key);
+    if (lastResult?.text) {
+      const note = document.createElement('div');
+      note.className = `scm-result-note${lastResult.kind === 'error' ? ' err' : lastResult.kind === 'ok' ? ' ok' : ''}`;
+      note.textContent = lastResult.text;
+      note.title = lastResult.detail ? `${lastResult.text}\n${lastResult.detail}` : lastResult.text;
+      body.append(note);
+    }
 
     const changes = git.changes ?? [];
     if (!changes.length) {
@@ -3006,31 +3465,70 @@ async function scmCommit(repoRoot) {
   }
 }
 
-async function scmPull(repoRoot) {
-  startAction('正在拉取…');
-  try {
-    await callTool('git_pull', { repoRoot });
-    toast('拉取完成');
-    await loadAll(true);
-    await refreshGitRepo(repoRoot);
-  } catch (error) {
-    toast(error.message || '拉取失败');
-  } finally {
-    finishAction();
+function buildScmSyncBar(git) {
+  if (!git.upstream && !git.hasRemote) return null;
+  const key = repoKey(git.repoRoot);
+  const bar = document.createElement('div');
+  bar.className = `scm-sync-bar${git.behind > 0 ? ' has-behind' : ''}`;
+
+  const text = document.createElement('div');
+  text.className = 'scm-sync-text';
+  if (!git.upstream) {
+    text.textContent = `远端 ${git.remote || ''} · 当前分支未关联上游`;
+  } else if (git.behind > 0) {
+    text.textContent = `远端有 ${git.behind} 个新提交可拉取`;
+    const sub = document.createElement('span');
+    sub.className = 'scm-sync-sub';
+    const latest = git.behindCommits?.[0]?.subject;
+    sub.textContent = latest ? `${git.upstream} · ${latest}` : git.upstream;
+    sub.title = git.behindCommits?.map((c) => `${c.hash.slice(0, 7)} ${c.subject}`).join('\n') || git.upstream;
+    text.append(sub);
+  } else {
+    text.textContent = git.ahead > 0
+      ? `已与远端同步，本地领先 ${git.ahead} 个提交（可推送）`
+      : `已与 ${git.upstream} 同步`;
   }
+  bar.append(text);
+  return bar;
+}
+
+async function scmPull(repoRoot) {
+  return runRepoPull(repoRoot);
 }
 
 async function scmPush(repoRoot) {
-  startAction('正在推送…');
+  const key = repoKey(repoRoot);
+  startAction('正在推送到远端…');
+  state.scmLastResult.set(key, { text: '正在推送到远端（git push）…', kind: 'busy', at: Date.now() });
+  renderTree();
   try {
     await callTool('git_push', { repoRoot });
-    toast('推送完成');
+    await loadAll(true);
     await refreshGitRepo(repoRoot);
+    const g = findGitEntryByRepo(repoRoot);
+    const msg = g?.ahead > 0 ? `推送完成，仍有 ${g.ahead} 个本地提交未同步` : '推送成功，本地与远端已同步';
+    state.scmLastResult.set(key, { text: msg, kind: 'ok', at: Date.now() });
+    finishAction();
+    toast(msg, { kind: 'success' });
   } catch (error) {
-    toast(error.message || '推送失败');
+    const msg = error.message || '推送失败';
+    state.scmLastResult.set(key, { text: `推送失败：${msg}`, kind: 'error', at: Date.now() });
+    finishAction();
+    toast(`推送失败：${msg}`, { kind: 'error', duration: 10000 });
   } finally {
     finishAction();
+    renderTree();
   }
+}
+
+function findGitEntryByRepo(repoRoot) {
+  const target = repoKey(repoRoot);
+  for (const group of state.groups ?? []) {
+    for (const entry of group.folders ?? []) {
+      if (entry.git?.repoRoot && repoKey(entry.git.repoRoot) === target) return entry.git;
+    }
+  }
+  return null;
 }
 
 function confirmGitRevert(abs) {
@@ -3214,6 +3712,18 @@ function renderStatus() {
 
 /* ------------------------------------------------------------------ editor */
 
+function saveEditorViewStateFor(abs) {
+  if (!abs || !codeEditor) return;
+  const vs = codeEditor.saveViewState?.();
+  if (vs) state.editorViewStates.set(pathKey(abs), vs);
+}
+
+function restoreEditorViewStateFor(abs) {
+  if (!abs || !codeEditor || !pathEquals(state.openAbs, abs)) return;
+  const vs = state.editorViewStates.get(pathKey(abs));
+  codeEditor.restoreViewState?.(vs || null);
+}
+
 function applyDocToEditor(abs, content) {
   state.loadingDoc = true;
   try {
@@ -3223,7 +3733,6 @@ function applyDocToEditor(abs, content) {
     } catch {
       /* plain text fallback */
     }
-    codeEditor.scrollTop();
   } finally {
     state.loadingDoc = false;
   }
@@ -3494,6 +4003,7 @@ async function loadImageIntoEditor(abs) {
 
 /** 将文件内容载入当前编辑器（标签切换与 requestOpenFile 调用；不负责标签栏逻辑）。 */
 async function loadFileIntoEditor(abs) {
+  saveEditorViewStateFor(state.openAbs);
   if (isImagePath(abs)) {
     setStatus('正在打开图片…');
     try {
@@ -3534,6 +4044,7 @@ async function loadFileIntoEditor(abs) {
     setStatus(`${doc.abs} · ${formatSize(doc.bytes)} · UTF-8`);
     renderTree();
     renderFileTabs();
+    restoreEditorViewStateFor(doc.abs);
     if (state.fileView === 'source') codeEditor.focus();
   } catch (error) {
     setStatus('打开文件失败');
@@ -4854,42 +5365,46 @@ function switchProjectContext(projectId) {
 
 async function acceptCodeHit(hit) {
   if (!hit?.abs) return;
-  closeQuickOpen(false);
-  try {
-    switchProjectContext(hit.projectId);
-    if (!pathEquals(hit.abs, state.openAbs)) await requestOpenFile(hit.abs, { pinned: true });
-  } catch {
-    return;
-  }
-  if (!pathEquals(hit.abs, state.openAbs)) return;
-  // Markdown / SVG 默认可能停在预览，命中跳转必须回到源码。
-  if (canPreviewInPlace(hit.abs) && state.fileView !== 'source') {
-    state.fileView = 'source';
-    applyFileView();
-  }
-  revealEditorPosition(hit.line, hit.column, hit.length);
+  await trackNavJump(async () => {
+    closeQuickOpen(false);
+    try {
+      switchProjectContext(hit.projectId);
+      if (!pathEquals(hit.abs, state.openAbs)) await requestOpenFile(hit.abs, { pinned: true });
+    } catch {
+      return;
+    }
+    if (!pathEquals(hit.abs, state.openAbs)) return;
+    // Markdown / SVG 默认可能停在预览，命中跳转必须回到源码。
+    if (canPreviewInPlace(hit.abs) && state.fileView !== 'source') {
+      state.fileView = 'source';
+      applyFileView();
+    }
+    revealEditorPosition(hit.line, hit.column, hit.length);
+  });
 }
 
 /** 打开 LSP 返回的定义 / 引用 / 问题位置（支持跨项目与未打开的文件）。 */
 async function openLspLocation(loc) {
   if (!loc?.abs) return;
-  try {
-    if (!pathEquals(loc.abs, state.openAbs)) {
-      const owner = state.groups.find((group) => isAbsInProject(loc.abs, group));
-      if (owner && owner.id !== state.selectedProjectId) {
-        switchProjectContext(owner.id);
+  await trackNavJump(async () => {
+    try {
+      if (!pathEquals(loc.abs, state.openAbs)) {
+        const owner = state.groups.find((group) => isAbsInProject(loc.abs, group));
+        if (owner && owner.id !== state.selectedProjectId) {
+          switchProjectContext(owner.id);
+        }
+        await requestOpenFile(loc.abs, { pinned: true });
       }
-      await requestOpenFile(loc.abs, { pinned: true });
+      if (!pathEquals(loc.abs, state.openAbs)) return;
+      if (canPreviewInPlace(loc.abs) && state.fileView !== 'source') {
+        state.fileView = 'source';
+        applyFileView();
+      }
+      revealEditorPosition(loc.line, loc.column, loc.length || 0);
+    } catch (error) {
+      toast(error?.message || '无法打开目标位置');
     }
-    if (!pathEquals(loc.abs, state.openAbs)) return;
-    if (canPreviewInPlace(loc.abs) && state.fileView !== 'source') {
-      state.fileView = 'source';
-      applyFileView();
-    }
-    revealEditorPosition(loc.line, loc.column, loc.length || 0);
-  } catch (error) {
-    toast(error?.message || '无法打开目标位置');
-  }
+  });
 }
 
 async function acceptQuickOpen(index) {
@@ -5306,10 +5821,28 @@ el.tabHistory.addEventListener('click', () => {
     hint.className = 'hint';
     hint.textContent = '未检测到 Git 仓库';
     el.historyList.append(hint);
+    el.historyRemoteBanner?.classList.add('hidden');
+    if (el.historySyncLabel) el.historySyncLabel.textContent = '';
     toast('当前项目文件夹不在 Git 仓库中。');
     return;
   }
   void openHistoryForRepo(repo);
+});
+
+for (const btn of document.querySelectorAll('[data-history-scope]')) {
+  btn.addEventListener('click', () => {
+    const scope = btn.dataset.historyScope;
+    if (!['local', 'remote', 'all'].includes(scope) || scope === state.historyScope) return;
+    state.historyScope = scope;
+    if (!state.historyRepo) state.historyRepo = preferredHistoryRepo();
+    if (state.historyRepo) void openHistoryForRepo(state.historyRepo, { fetchRemote: false });
+  });
+}
+
+el.historyFetchBtn?.addEventListener('click', () => {
+  const repo = state.historyRepo || preferredHistoryRepo();
+  if (!repo) { toast('当前项目未找到 Git 仓库。'); return; }
+  void fetchRemoteForRepo(repo, { silent: false, reloadHistory: true });
 });
 el.diffClose.addEventListener('click', () => {
   if (state.openAbs) switchViewMode('editor');
@@ -5329,6 +5862,9 @@ el.diffViewSplit?.addEventListener('click', () => {
 
 el.collapseSidebar?.addEventListener('click', () => setSidebarCollapsed(true));
 el.expandSidebar?.addEventListener('click', () => setSidebarCollapsed(false));
+
+el.navBackBtn?.addEventListener('click', () => void goNavHistory(-1));
+el.navForwardBtn?.addEventListener('click', () => void goNavHistory(1));
 
 function repoFromSelectedProject() {
   const group = findGroupById(state.selectedProjectId);
@@ -5366,6 +5902,7 @@ el.refresh.addEventListener('click', async () => {
     el.save.disabled = true;
   }
   await loadAll();
+  void runBackgroundGitFetch({ force: true, notifyNew: true });
   if (state.openAbs) {
     try {
       const doc = await callTool('read_file', { abs: state.openAbs });
@@ -5634,6 +6171,7 @@ async function boot() {
     await loadAll();
     await restoreProjectTabsIfAny();
     hideBootScreen();
+    startGitAutoFetch();
   } catch (error) {
     hideBootScreen();
     setStatus('antigravity-sidebench 连接失败');

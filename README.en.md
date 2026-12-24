@@ -21,7 +21,8 @@ English · [简体中文](README.md) · [Website](https://forestmoonkeke.github.
 - **Save, diff and Git**: `Ctrl+S` writes through the local MCP server and verifies a content hash first, so an external change never gets silently overwritten; working-tree changes render with diff2html, with per-file history and commit views; each project folder that is a repository has its own status, stage/unstage, commit, pull/push, single-file revert, branches and checkout.
 - **Integrated terminal**: a real PTY running PowerShell 7 (`pwsh`), with multiple tabs and its own theme and font settings, independent of the agent session.
 - **Quick open, search and replace**: `Ctrl+P` jumps to any file in the current project (images included); double-tap `Shift` opens a file-and-code search across the current project or all projects, with case-sensitive (smart case by default), whole-word, regular expression and include/exclude glob options, and single-hit, per-file or replace-all with a confirmation of affected files and hit counts, hash-checked writes and a one-click rollback snapshot.
-- **Outline and language services (LSP)**: a collapsible Outline / Problems drawer sits inside the editor and jumps to any symbol or diagnostic on click; `Ctrl+Shift+O` opens the quick symbol picker. No language server is bundled and `PATH` is never scanned: a server already installed in the project (`node_modules` or a Python virtualenv) is used first, and `SIDEBENCH_LSP_<LANGUAGE>` can override any language. When no server is found, the outline falls back to a built-in single-file parser and the status bar offers a one-click Install button that installs `typescript-language-server` + TypeScript, Pyright or `@vue/language-server` into the plugin on demand (Go / Rust use `go install` / `rustup` and store the binary in the plugin). Go-to-definition (`F12` / `Ctrl+Click`, loading imported files automatically even when closed), find references (`Shift+F12`), hover info, document outline and diagnostics work once a server is available; unsaved edits stay in sync with the server.
+- **Outline and language services (LSP)**: a collapsible Outline / Problems drawer sits inside the editor and jumps to any symbol or diagnostic on click; `Ctrl+Shift+O` opens the quick symbol picker. No language server is bundled and `PATH` is never scanned: a server already installed in the project (`node_modules` or a Python virtualenv) is used first, and `SIDEBENCH_LSP_<LANGUAGE>` can override any language. When no server is found, the outline falls back to a built-in single-file parser and the status bar offers a one-click Install button that installs `typescript-language-server` + TypeScript, Pyright or `@vue/language-server` on demand into a dedicated per-user data directory (isolated per language with persisted dependencies, so installing one language never removes another and plugin upgrades or reinstalls never wipe them; Go / Rust use `go install` / `rustup` and store the binary in the same directory). Go-to-definition (`F12` / `Ctrl+Click`, loading imported files automatically even when closed), find references (`Shift+F12`), hover info, document outline and diagnostics work once a server is available; unsaved edits stay in sync with the server.
+- **Remote sync awareness and history**: the panel runs `git fetch` automatically in the background (no separate Fetch button needed). When the upstream branch is ahead, the branch picker shows a `↓n` badge and both the Source Control panel and the History view show a clear notice. Pulling uses one clear action: the fixed Pull button in the Source Control panel (highlighted with `↓n`), or the single Pull button inside the History banner that only appears when new remote commits exist. Pull and Push report explicit results (commits pulled, already up-to-date, or the exact failure reason) and reload clean open files that changed. History supports Local / Remote / All scopes, branch/tag badges and "not pulled" markers.
 - **Appearance settings**: UI and code fonts, font sizes, density, light/dark theme (follows Antigravity by default), editor and terminal options, each restorable to its default.
 - **Agent-friendly**: `open_editor`, `load_all`, `read_file`, `read_image`, `save_file`, `create_file`, `terminal_*`, `git_*` and `settings_*` tools let the agent do the same work from chat.
 
@@ -40,7 +41,7 @@ Copy the prompt below and send it to the agent in Antigravity (use the copy butt
 
 ```text
 Please install the antigravity-sidebench plugin:
-1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip
+1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip
 2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\.gemini\config\plugins; macOS / Linux: ~/.gemini/config/plugins)
 3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules
 4. If an older version already exists, overwrite it; do not run npm install or build
@@ -51,7 +52,7 @@ Please install the antigravity-sidebench plugin:
 
 The prebuilt package (7.3 MB) already includes the built panel and runtime dependencies — unzip and go, with no `npm install` and no build step. Language servers are not bundled; install one on demand from the panel.
 
-1. Download [antigravity-sidebench-0.1.8-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.8/antigravity-sidebench-0.1.8-plugin.zip) and save it to the plugins folder (create it if it does not exist):
+1. Download [antigravity-sidebench-0.1.9-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip) and save it to the plugins folder (create it if it does not exist):
    - Windows: `%USERPROFILE%\.gemini\config\plugins`
    - macOS / Linux: `~/.gemini/config/plugins`
 2. Unzip it into the plugins folder (the archive already contains the `antigravity-sidebench/` folder; if you downloaded it elsewhere, move it into the plugins folder or change the filename in the command to its actual path):
@@ -60,14 +61,14 @@ The prebuilt package (7.3 MB) already includes the built panel and runtime depen
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive antigravity-sidebench-0.1.8-plugin.zip . -Force
+   Expand-Archive antigravity-sidebench-0.1.9-plugin.zip . -Force
    ```
 
    macOS / Linux:
 
    ```bash
    cd ~/.gemini/config/plugins
-   unzip -o -q antigravity-sidebench-0.1.8-plugin.zip
+   unzip -o -q antigravity-sidebench-0.1.9-plugin.zip
    ```
 
 3. Restart Antigravity, open **Customizations → Plugins**, and enable **antigravity-sidebench**.
