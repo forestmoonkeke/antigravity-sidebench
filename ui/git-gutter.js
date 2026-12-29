@@ -1,4 +1,5 @@
 import { computeGutterHunks } from './git-gutter-diff.js';
+import { iconEl } from './icons.js';
 
 /**
  * Wires per-line Git change markers into the single Monaco editor.
@@ -217,18 +218,28 @@ export function createGitGutter(host) {
     closePeek();
     const node = document.createElement('div');
     node.className = 'sb-git-peek';
+    node.dataset.change = h.type;
     const head = document.createElement('div');
     head.className = 'sb-git-peek-head';
     const title = document.createElement('span');
     title.className = 'sb-git-peek-title';
     const kind = h.type === 'added' ? '新增' : h.type === 'deleted' ? '删除' : '修改';
-    title.textContent = h.scope === 'staged' ? `已暂存的${kind}（对比上次提交）` : `${kind}（对比暂存区）`;
+    const kindLabel = document.createElement('span');
+    kindLabel.className = 'sb-git-peek-kind';
+    kindLabel.textContent = h.scope === 'staged' ? '已暂存的' + kind : kind;
+    const basis = document.createElement('span');
+    basis.className = 'sb-git-peek-basis';
+    basis.textContent = h.scope === 'staged' ? '对比上次提交' : '对比暂存区';
+    title.append(kindLabel, basis);
+    title.title = kindLabel.textContent + '（' + basis.textContent + '）';
     const actions = document.createElement('span');
     actions.className = 'sb-git-peek-actions';
     const revert = document.createElement('button');
     revert.type = 'button';
     revert.className = 'sb-git-peek-revert';
-    revert.textContent = '撤回更改';
+    const revertLabel = document.createElement('span');
+    revertLabel.textContent = '撤回更改';
+    revert.append(iconEl('undo-2', 'ic-sm'), revertLabel);
     revert.title = '只撤回这一处改动，其他内容不变；可用 Ctrl+Z 撤销';
     revert.addEventListener('click', (e) => {
       e.preventDefault();
@@ -238,6 +249,7 @@ export function createGitGutter(host) {
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = '关闭';
+    close.title = '关闭（Esc）';
     close.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -264,6 +276,11 @@ export function createGitGutter(host) {
     if (!h.original.length && !h.current.length) body.textContent = '（无内容）';
     node.append(body);
     node.addEventListener('mousedown', (e) => e.stopPropagation());
+    // Monaco gives the zone itself the full reserved height. The wrapper keeps
+    // that height separate from the panel, preserving space above and below it.
+    const zoneNode = document.createElement('div');
+    zoneNode.className = 'sb-git-peek-zone';
+    zoneNode.append(node);
 
     const lineCount = model.getLineCount();
     let afterLine;
@@ -272,17 +289,62 @@ export function createGitGutter(host) {
     const rows = Math.min(14, Math.max(1, h.original.length + h.current.length));
     const lineHeight = ed.getOption(monaco.editor.EditorOption.lineHeight) || 20;
     let zoneId = null;
+    const zone = {
+      afterLineNumber: afterLine,
+      heightInPx: rows * Math.max(lineHeight, 20) + 60,
+      domNode: zoneNode,
+      suppressMouseDown: true,
+    };
+    peek = { zoneId: null, node, zoneNode, head, zone, hunkKey: hunkKey(h), baseHeight: zone.heightInPx };
+    layoutPeek();
     ed.changeViewZones((acc) => {
-      zoneId = acc.addZone({
-        afterLineNumber: afterLine,
-        heightInPx: rows * Math.max(lineHeight, 20) + 48,
-        domNode: node,
-        suppressMouseDown: true,
-      });
+      zoneId = acc.addZone(zone);
     });
-    peek = { zoneId, node, hunkKey: hunkKey(h) };
+    peek.zoneId = zoneId;
+    requestAnimationFrame(() => {
+      if (peek?.node === node) layoutPeek();
+    });
     const reveal = h.type === 'deleted' ? deletedMarkerLine(h) : Math.max(1, h.start);
     ed.revealLineInCenterIfOutsideViewport(reveal);
+  }
+
+  // Monaco view zones span the full horizontal scroll width of the file.
+  // Keep this panel compact and within the visible part of the editor.
+  function layoutPeek({ horizontalOnly = false } = {}) {
+    if (!peek) return;
+    const ed = editor();
+    if (!ed) return;
+    const node = peek.node;
+    peek.zoneNode.style.transform = 'translateX(' + ed.getScrollLeft() + 'px)';
+    if (horizontalOnly) return;
+    const layout = ed.getLayoutInfo();
+    const panelStyle = getComputedStyle(node);
+    const zoneStyle = getComputedStyle(peek.zoneNode);
+    const horizontalMargins = (parseFloat(zoneStyle.paddingLeft) || 0) + (parseFloat(zoneStyle.paddingRight) || 0);
+    const available = layout.contentWidth - Math.max(0, layout.verticalScrollbarWidth || 0) - horizontalMargins;
+    const width = Math.max(0, Math.min(480, Math.floor(available)));
+    node.style.width = width + 'px';
+    if (peek.zoneId == null) return;
+    const headerHeight = peek.head.offsetHeight;
+    if (!headerHeight) return;
+    const body = node.querySelector('.sb-git-peek-body');
+    const lh = Math.max(ed.getOption(monaco.editor.EditorOption.lineHeight) || 20, 20);
+    const bodyStyle = getComputedStyle(body);
+    const padding = (parseFloat(bodyStyle.paddingTop) || 0) + (parseFloat(bodyStyle.paddingBottom) || 0);
+    const diffRows = [...body.querySelectorAll('.sb-git-peek-line')];
+    const contentHeight = diffRows.length
+      ? diffRows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0)
+      : lh;
+    const maxContentHeight = Math.max(14 * lh, peek.baseHeight - 60);
+    const contentRows = Math.min(Math.max(lh, contentHeight), maxContentHeight);
+    const verticalFrame = ['paddingTop', 'paddingBottom']
+      .reduce((sum, key) => sum + (parseFloat(zoneStyle[key]) || 0), 0)
+      + (parseFloat(panelStyle.borderTopWidth) || 0) + (parseFloat(panelStyle.borderBottomWidth) || 0);
+    const desired = Math.ceil(contentRows + headerHeight + padding + verticalFrame);
+    if (desired !== peek.zone.heightInPx) {
+      peek.zone.heightInPx = desired;
+      ed.changeViewZones((acc) => acc.layoutZone(peek.zoneId));
+    }
   }
 
   function bind() {
@@ -300,6 +362,10 @@ export function createGitGutter(host) {
       e.event.preventDefault();
       e.event.stopPropagation();
       openPeek(h);
+    });
+    ed.onDidLayoutChange(() => layoutPeek());
+    ed.onDidScrollChange((e) => {
+      if (e.scrollLeftChanged) layoutPeek({ horizontalOnly: true });
     });
     ed.onDidChangeModelContent(() => {
       if (baseline) scheduleRender();
