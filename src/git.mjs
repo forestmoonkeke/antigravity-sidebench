@@ -789,3 +789,103 @@ export async function gitCheckout(repoRoot, branch) {
   if (!name) throw new Error('分支名不能为空。');
   await runGit(repoRoot, ['checkout', name]);
 }
+
+
+/* ------------------------------------------------ editor gutter baseline */
+
+const GUTTER_BASELINE_MAX_BYTES = 4 * 1024 * 1024;
+
+/** Run git and capture stdout as raw bytes (blob contents may be binary). */
+function runGitBytes(cwd, args) {
+  return new Promise((resolve) => {
+    const proc = spawn('git', args, {
+      cwd,
+      windowsHide: true,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+    });
+    const chunks = [];
+    proc.stdout?.on('data', (d) => chunks.push(d));
+    proc.stderr?.on('data', () => {});
+    proc.on('error', () => resolve({ code: 1, bytes: Buffer.alloc(0) }));
+    proc.on('close', (code) => resolve({ code: code ?? 1, bytes: Buffer.concat(chunks) }));
+  });
+}
+
+function decodeBaselineBlob(bytes) {
+  if (bytes.includes(0)) return { binary: true, text: '' };
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return { binary: false, text: normalizeEol(text) };
+  } catch {
+    return { binary: true, text: '' };
+  }
+}
+
+/**
+ * Baselines for the editor's per-line change markers, matching VS Code:
+ * - the primary baseline is the index (":0:path"), i.e. unstaged changes;
+ * - staged changes are HEAD vs index, shown as secondary markers.
+ * Untracked, ignored, conflicted and binary files report enabled: false.
+ * @param {string} absPath absolute file path inside a registered project folder
+ * @param {string[]} allowedRoots
+ */
+export async function gitGutterBaseline(absPath, allowedRoots) {
+  const none = (reason) => ({ abs: absPath, enabled: false, reason });
+  let safe;
+  try {
+    safe = await realpath(absPath);
+  } catch {
+    return none('missing');
+  }
+  const repoRoot = await gitTopLevel(path.dirname(safe));
+  if (!repoRoot) return none('no-repo');
+  let root;
+  try {
+    root = await assertRepoAllowed(repoRoot, allowedRoots);
+  } catch {
+    return none('no-repo');
+  }
+  let rel;
+  try {
+    rel = pathToRepoRelative(root, safe);
+  } catch {
+    return none('outside');
+  }
+  if (rel === '.git' || rel.startsWith('.git/')) return none('git-dir');
+
+  const staged = await runGit(root, ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', rel], { allowFail: true });
+  const entries = String(staged.stdout || '').split('\0').filter(Boolean);
+  if (!entries.length) {
+    const ignored = await runGit(root, ['check-ignore', '-q', '--', rel], { allowFail: true });
+    return { ...none(ignored.code === 0 ? 'ignored' : 'untracked'), repoRoot: root };
+  }
+  // "<mode> <sha> <stage>\t<path>"
+  const stages = entries.map((entry) => entry.split(' ')[2]?.[0]);
+  if (stages.some((stage) => stage !== '0')) {
+    return { ...none('conflicted'), repoRoot: root };
+  }
+  if (entries.some((entry) => entry.startsWith('160000 '))) {
+    return { ...none('submodule'), repoRoot: root };
+  }
+
+  const indexBlob = await runGitBytes(root, ['--literal-pathspecs', 'show', `:0:${rel}`]);
+  if (indexBlob.code !== 0) return { ...none('untracked'), repoRoot: root };
+  if (indexBlob.bytes.length > GUTTER_BASELINE_MAX_BYTES) return { ...none('too-large'), repoRoot: root };
+  const index = decodeBaselineBlob(indexBlob.bytes);
+
+  const headBlob = await runGitBytes(root, ['--literal-pathspecs', 'show', `HEAD:${rel}`]);
+  const headExists = headBlob.code === 0;
+  if (headExists && headBlob.bytes.length > GUTTER_BASELINE_MAX_BYTES) return { ...none('too-large'), repoRoot: root };
+  const head = headExists ? decodeBaselineBlob(headBlob.bytes) : { binary: false, text: '' };
+
+  if (index.binary || head.binary) return { ...none('binary'), repoRoot: root };
+  return {
+    abs: absPath,
+    enabled: true,
+    repoRoot: root,
+    rel,
+    index: index.text,
+    head: head.text,
+    headExists,
+  };
+}

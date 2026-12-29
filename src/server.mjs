@@ -7,7 +7,7 @@
  * one of the known project folders.
  */
 
-import { readFile, writeFile, mkdir, readdir, stat, realpath, rename, rm } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, stat, realpath, rename, rm, open } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
@@ -36,6 +36,7 @@ import {
   gitShowCommit,
   gitListBranches,
   gitCheckout,
+  gitGutterBaseline,
 } from './git.mjs';
 import {
   createTerminalSession,
@@ -327,17 +328,16 @@ async function listChildren(dir) {
     // Every file is listed, binaries and oversized files included, so the tree
     // never looks like it lost something. `readable` only tells the panel
     // whether the editor can open it.
-    const kind = fileKind(entry.name);
+    // Unknown extensions are classified by content when the user opens them.
+    const kind = fileKind(entry.name) || 'auto';
     let size;
     let readable = false;
-    if (kind) {
-      try {
-        const info = await stat(full);
-        size = info.size;
-        const limit = kind === 'image' ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES;
-        readable = info.size <= limit;
-      } catch { /* unreadable, still list it */ }
-    }
+    try {
+      const info = await stat(full);
+      size = info.size;
+      const limit = kind === 'image' ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES;
+      readable = info.size <= limit;
+    } catch { /* unreadable, still list it */ }
     items.push({
       abs: full,
       type: 'file',
@@ -421,6 +421,8 @@ async function listFilesRecursive(root) {
 function fileKind(name) {
   const ext = path.extname(String(name).toLowerCase());
   if (IMAGE_EXTENSIONS.has(ext)) return 'image';
+  const base = String(name).toLowerCase().split(/[\\/]/).pop();
+  if (base === '.env' || base.startsWith('.env.')) return 'text';
   if (TEXT_EXTENSIONS.has(ext) || ext === '') return 'text';
   return '';
 }
@@ -1071,17 +1073,60 @@ async function safeAbsPath(absPath, allowedRoots, { mustExist = false } = {}) {
 
 /* ----------------------------------------------------------------- file ops */
 
-async function readDocument(absPath, allowedRoots) {
+const BINARY_PAGE_BYTES = 2048;
+
+function binaryPage(abs, bytes, offset, total) {
+  return {
+    abs,
+    kind: 'binary',
+    content: '',
+    version: '',
+    bytes: total,
+    offset,
+    base64: bytes.subarray(0, BINARY_PAGE_BYTES).toString('base64'),
+  };
+}
+
+async function readBinaryPage(absPath, allowedRoots, offset) {
+  const safe = await safeAbsPath(absPath, allowedRoots, { mustExist: true });
+  const before = await stat(safe);
+  if (!before.isFile()) throw new Error('请选择一个文件，而不是目录。');
+  const handle = await open(safe, 'r');
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error('请选择一个文件，而不是目录。');
+    if (info.size > MAX_TEXT_BYTES) throw new Error(`文件超过 ${MAX_TEXT_LABEL} 的编辑器上限。`);
+    if (offset > info.size || (offset === info.size && info.size !== 0)) {
+      throw new Error('文件已发生变化，请刷新后重新打开。');
+    }
+    const buffer = Buffer.alloc(Math.min(BINARY_PAGE_BYTES, info.size - offset));
+    let read = 0;
+    while (read < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, read, buffer.length - read, offset + read);
+      if (!bytesRead) break;
+      read += bytesRead;
+    }
+    return binaryPage(safe, buffer.subarray(0, read), offset, info.size);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readDocument(absPath, allowedRoots, { preview = false } = {}) {
   const safe = await safeAbsPath(absPath, allowedRoots, { mustExist: true });
   const info = await stat(safe);
   if (!info.isFile()) throw new Error('请选择一个文件，而不是目录。');
   if (info.size > MAX_TEXT_BYTES) throw new Error(`文件超过 ${MAX_TEXT_LABEL} 的编辑器上限。`);
   const bytes = await readFile(safe);
-  if (bytes.includes(0)) throw new Error('该文件看起来是二进制文件，无法作为文本编辑。');
+  if (bytes.includes(0)) {
+    if (preview) return binaryPage(safe, bytes, 0, info.size);
+    throw new Error('该文件看起来是二进制文件，无法作为文本编辑。');
+  }
   let content;
   try {
     content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
+    if (preview) return binaryPage(safe, bytes, 0, info.size);
     throw new Error('文件不是有效的 UTF-8 文本。');
   }
   return { abs: safe, content, version: hash(bytes), bytes: info.size };
@@ -1986,16 +2031,91 @@ server.registerTool('lsp_diagnostics', {
   }
 });
 
-server.registerTool('read_file', {
-  title: '读取文件',
-  description: '读取绝对路径所指的 UTF-8 文本文件，并返回版本哈希。',
-  inputSchema: { abs: z.string().min(1).max(2000) },
+/**
+ * Lightweight change check used by the panel's automatic refresh.
+ * For each open file it reports whether the file still exists and a content
+ * hash; for each listed directory it reports a signature of its entries
+ * (names, types and sizes), which changes when files are added, removed or
+ * renamed. Paths outside the project folders are reported as unavailable.
+ */
+server.registerTool('fs_snapshot', {
+  title: '检查文件变化',
+  description: '返回已打开文件的内容哈希与已列出目录的条目签名，供面板自动刷新使用。',
+  inputSchema: {
+    files: z.array(z.string().min(1).max(2000)).max(200).optional(),
+    dirs: z.array(z.string().min(1).max(2000)).max(500).optional(),
+  },
   _meta: appOnly,
-}, async ({ abs }) => {
+}, async ({ files = [], dirs = [] }) => {
   try {
     const projects = await loadProjects();
     const allowedRoots = projects.flatMap((p) => p.folders);
-    const doc = await readDocument(abs, allowedRoots);
+    const fileResults = [];
+    for (const abs of files) {
+      try {
+        const safe = await safeAbsPath(abs, allowedRoots, { mustExist: true });
+        const info = await stat(safe);
+        if (!info.isFile()) {
+          fileResults.push({ abs, exists: false });
+          continue;
+        }
+        const bytes = info.size > Math.max(MAX_TEXT_BYTES, MAX_IMAGE_BYTES) ? null : await readFile(safe);
+        fileResults.push({
+          abs,
+          exists: true,
+          size: info.size,
+          version: bytes ? hash(bytes) : "large:" + info.size + ":" + info.mtimeMs,
+        });
+      } catch {
+        fileResults.push({ abs, exists: false });
+      }
+    }
+    const dirResults = [];
+    for (const abs of dirs) {
+      try {
+        const safe = await safeAbsPath(abs, allowedRoots, { mustExist: true });
+        // Only names and entry types: adding, removing or renaming changes them,
+        // and this avoids a stat per entry on every poll.
+        const entries = await readdir(safe, { withFileTypes: true });
+        const signature = hash(JSON.stringify(
+          entries
+            .filter((entry) => !entry.isSymbolicLink())
+            .map((entry) => [entry.name, entry.isDirectory() ? 'd' : 'f'])
+            .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+        ));
+        dirResults.push({ abs, exists: true, signature });
+      } catch {
+        dirResults.push({ abs, exists: false, signature: '' });
+      }
+    }
+    return {
+      content: [{ type: 'text', text: '已检查文件变化。' }],
+      structuredContent: { snapshot: true, files: fileResults, dirs: dirResults },
+    };
+  } catch (error) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: error?.message || String(error) }],
+    };
+  }
+});
+
+server.registerTool('read_file', {
+  title: '读取文件',
+  description: '读取绝对路径所指的 UTF-8 文本文件，并返回版本哈希。',
+  inputSchema: {
+    abs: z.string().min(1).max(2000),
+    preview: z.boolean().optional(),
+    binaryOffset: z.number().int().min(0).optional(),
+  },
+  _meta: appOnly,
+}, async ({ abs, preview = false, binaryOffset }) => {
+  try {
+    const projects = await loadProjects();
+    const allowedRoots = projects.flatMap((p) => p.folders);
+    const doc = preview && binaryOffset !== undefined
+      ? await readBinaryPage(abs, allowedRoots, binaryOffset)
+      : await readDocument(abs, allowedRoots, { preview });
     return {
       content: [{ type: 'text', text: `已打开 ${doc.abs}` }],
       structuredContent: doc,
@@ -2073,15 +2193,23 @@ server.registerTool('save_file', {
     abs: z.string().min(1).max(2000),
     content: z.string().max(MAX_TEXT_BYTES),
     expectedVersion: z.string().length(64),
+    // Only set after the user explicitly chose to overwrite the disk version
+    // (or to recreate a file deleted on disk) in the save-conflict dialog.
+    force: z.boolean().optional(),
   },
   _meta: appOnly,
-}, async ({ abs, content, expectedVersion }) => {
+}, async ({ abs, content, expectedVersion, force = false }) => {
   try {
     const projects = await loadProjects();
     const allowedRoots = projects.flatMap((p) => p.folders);
-    const safe = await safeAbsPath(abs, allowedRoots, { mustExist: true });
-    const before = await readFile(safe);
-    if (hash(before) !== expectedVersion) {
+    const safe = await safeAbsPath(abs, allowedRoots, { mustExist: !force });
+    let before = null;
+    try {
+      before = await readFile(safe);
+    } catch (error) {
+      if (!(force && error.code === 'ENOENT')) throw error;
+    }
+    if (!force && hash(before) !== expectedVersion) {
       throw new Error('文件在编辑期间已被外部修改。请重新加载后再保存。');
     }
     const data = new TextEncoder().encode(content);
@@ -2559,6 +2687,26 @@ server.registerTool('git_diff', {
         added: stat?.added ?? 0,
         removed: stat?.removed ?? 0,
       },
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('git_gutter_baseline', {
+  title: 'Git 行内改动基准',
+  description: '返回编辑器行内改动标记所需的基准内容：索引（暂存区）与 HEAD 中的文件内容。未跟踪、忽略、冲突或二进制文件返回 enabled: false。',
+  inputSchema: { abs: z.string().min(1).max(2000) },
+  _meta: appOnly,
+}, async ({ abs }) => {
+  try {
+    const projects = await loadProjects();
+    const allowedRoots = projects.flatMap((p) => p.folders);
+    const safe = await safeAbsPath(abs, allowedRoots, { mustExist: false });
+    const data = await gitGutterBaseline(safe, allowedRoots);
+    return {
+      content: [{ type: 'text', text: data.enabled ? `已读取 ${data.rel} 的改动基准` : '此文件没有可显示的行内改动。' }],
+      structuredContent: { ...data, abs },
     };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };

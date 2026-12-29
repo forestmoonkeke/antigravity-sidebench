@@ -288,8 +288,8 @@ try {
   check('tree lists binary files', byAbs.get(pngPath)?.type === 'file');
   check('image file is previewable', byAbs.get(pngPath)?.readable === true);
   check('image file is marked as image', byAbs.get(pngPath)?.kind === 'image');
-  check('tree lists binary.bin', byAbs.get(path.join(projectA, 'binary.bin'))?.readable === false);
-  check('unknown binary has no kind', byAbs.get(path.join(projectA, 'binary.bin'))?.kind === undefined);
+  check('tree lets binary.bin open for preview', byAbs.get(path.join(projectA, 'binary.bin'))?.readable === true);
+  check('unknown binary is classified on open', byAbs.get(path.join(projectA, 'binary.bin'))?.kind === 'auto');
   check('oversized image is not previewable', byAbs.get(path.join(projectA, 'huge.png'))?.readable === false);
   check('tree lists oversized files', byAbs.get(hugePath)?.type === 'file');
   check('oversized file is not readable', byAbs.get(hugePath)?.readable === false);
@@ -982,6 +982,115 @@ try {
   check('refuses invalid UTF-8 instead of mojibake', latin1Read.isError === true && (latin1Read.content?.[0]?.text ?? '').includes('UTF-8'), latin1Read.content?.[0]?.text);
   const nulRead = await client.callTool({ name: 'read_file', arguments: { abs: path.join(projectA, 'null-bytes.bin') } });
   check('refuses NUL bytes even with a .txt name', nulRead.isError === true && (nulRead.content?.[0]?.text ?? '').includes('二进制'), nulRead.content?.[0]?.text);
+
+
+  console.log('\nEnvironment files and binary previews');
+  {
+    const dir = path.join(projectA, 'preview-fixtures');
+    await mkdir(dir, { recursive: true });
+    const call = (name, args) => client.callTool({ name, arguments: args });
+    const names = ['.env', '.env.development', '.env.production', '.env.local', '.env.development.local', '.env.example'];
+    for (const name of names) await writeFile(path.join(dir, name), 'VITE_SAMPLE=demo\n中文=正常\n', 'utf8');
+    const binary = Buffer.alloc(4100);
+    for (let i = 0; i < binary.length; i++) binary[i] = i % 256;
+    await writeFile(path.join(dir, 'sample.bin'), binary);
+    await writeFile(path.join(dir, 'extensionless-binary'), Buffer.from([0, 255, 1]));
+    await writeFile(path.join(dir, 'custom.astro'), '<h1>hello</h1>\n');
+    await writeFile(path.join(dir, 'empty.dat'), '');
+    const { truncate } = await import('node:fs/promises');
+    await writeFile(path.join(dir, 'large.bin'), '');
+    await truncate(path.join(dir, 'large.bin'), 8_000_001);
+    try {
+      const listing = (await call('list_dir', { abs: dir })).structuredContent;
+      const entries = new Map((listing?.items ?? []).map(i => [path.basename(i.abs), i]));
+      for (const name of names) {
+        const abs = path.join(dir, name);
+        const entry = entries.get(name);
+        const doc = (await call('read_file', { abs, preview: true })).structuredContent;
+        check('environment file opens: ' + name,
+          entry?.readable === true && entry.kind === 'text' && doc?.content === 'VITE_SAMPLE=demo\n中文=正常\n');
+      }
+      const envAbs = path.join(dir, '.env.development');
+      const envDoc = (await call('read_file', { abs: envAbs, preview: true })).structuredContent;
+      const saved = await call('save_file', { abs: envAbs, content: 'VITE_SAMPLE=changed\n', expectedVersion: envDoc.version });
+      check('environment file can still be saved', !saved.isError && await readFile(envAbs, 'utf8') === 'VITE_SAMPLE=changed\n');
+
+      const binAbs = path.join(dir, 'sample.bin');
+      const pages = [];
+      for (const binaryOffset of [0, 2048, 4096]) {
+        pages.push((await call('read_file', { abs: binAbs, preview: true, ...(binaryOffset ? { binaryOffset } : {}) })).structuredContent);
+      }
+      check('binary preview returns paged raw bytes',
+        pages.every(p => p?.kind === 'binary' && p.bytes === binary.length && p.version === '')
+        && Buffer.concat(pages.map(p => Buffer.from(p.base64, 'base64'))).equals(binary));
+      check('binary file remains unchanged', (await readFile(binAbs)).equals(binary));
+      check('default read_file still refuses binary', (await call('read_file', { abs: binAbs })).isError === true);
+      for (const abs of [path.join(dir, 'extensionless-binary'), path.join(projectA, 'latin1.txt')]) {
+        check('non-UTF-8 file opens as binary preview: ' + path.basename(abs),
+          (await call('read_file', { abs, preview: true })).structuredContent?.kind === 'binary');
+      }
+      const custom = (await call('read_file', { abs: path.join(dir, 'custom.astro'), preview: true })).structuredContent;
+      check('unknown extension UTF-8 opens as text', entries.get('custom.astro')?.readable === true && custom?.content === '<h1>hello</h1>\n' && !custom.kind);
+      const empty = (await call('read_file', { abs: path.join(dir, 'empty.dat'), preview: true })).structuredContent;
+      check('empty unknown file opens as text', empty?.content === '' && !empty.kind);
+      check('oversized binary remains blocked', entries.get('large.bin')?.readable === false
+        && (await call('read_file', { abs: path.join(dir, 'large.bin'), preview: true })).isError === true);
+      for (const args of [{ abs: '/etc/passwd', preview: true }, { abs: '/etc/passwd', preview: true, binaryOffset: 0 }]) {
+        check('binary preview enforces project sandbox', (await call('read_file', args)).isError === true);
+      }
+      check('invalid binary offset is rejected',
+        (await call('read_file', { abs: binAbs, preview: true, binaryOffset: 99999 })).isError === true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+
+  console.log('\nGit gutter baseline');
+  {
+    const dir = path.join(projectA, 'gutter-repo');
+    await mkdir(dir, { recursive: true });
+    const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString();
+    const call = (name, args) => client.callTool({ name, arguments: args });
+    try {
+      git('init', '-q');
+      git('config', 'user.email', 't@t');
+      git('config', 'user.name', 't');
+      await writeFile(path.join(dir, 'a.txt'), 'one\ntwo\n', 'utf8');
+      git('add', 'a.txt');
+      git('commit', '-qm', 'init');
+      await writeFile(path.join(dir, 'a.txt'), 'one\nTWO\n', 'utf8');
+      git('add', 'a.txt');
+      await writeFile(path.join(dir, 'a.txt'), 'one\nTWO\nthree\n', 'utf8');
+      const base = (await call('git_gutter_baseline', { abs: path.join(dir, 'a.txt') })).structuredContent;
+      check('gutter baseline returns index and HEAD content',
+        base?.enabled === true && base.index === 'one\nTWO\n' && base.head === 'one\ntwo\n', JSON.stringify(base));
+      await writeFile(path.join(dir, 'new.txt'), 'n\n', 'utf8');
+      const untracked = (await call('git_gutter_baseline', { abs: path.join(dir, 'new.txt') })).structuredContent;
+      check('untracked file has no gutter baseline', untracked?.enabled === false && untracked.reason === 'untracked', JSON.stringify(untracked));
+      await writeFile(path.join(dir, '.gitignore'), 'ign.txt\n', 'utf8');
+      await writeFile(path.join(dir, 'ign.txt'), 'i\n', 'utf8');
+      const ign = (await call('git_gutter_baseline', { abs: path.join(dir, 'ign.txt') })).structuredContent;
+      check('ignored file has no gutter baseline', ign?.enabled === false && ign.reason === 'ignored', JSON.stringify(ign));
+      await writeFile(path.join(dir, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
+      git('add', 'bin.dat');
+      const bin = (await call('git_gutter_baseline', { abs: path.join(dir, 'bin.dat') })).structuredContent;
+      check('binary file has no gutter baseline', bin?.enabled === false && bin.reason === 'binary', JSON.stringify(bin));
+      const outside = await call('git_gutter_baseline', { abs: '/etc/passwd' });
+      check('gutter baseline enforces project sandbox', outside.isError === true);
+      const nogitDir = await mkdtemp(path.join(os.tmpdir(), 'elf-nogit-'));
+      await writeFile(path.join(nogitDir, 'plain.txt'), 'p\n', 'utf8');
+      // Ask the helper directly: the tool only accepts paths inside registered projects.
+      const { gitGutterBaseline } = await import('../src/git.mjs');
+      const nogit = await gitGutterBaseline(path.join(nogitDir, 'plain.txt'), [nogitDir]);
+      check('file outside a git repo reports no baseline', nogit?.enabled === false && nogit.reason === 'no-repo', JSON.stringify(nogit));
+      await rm(nogitDir, { recursive: true, force: true });
+    } catch (error) {
+      check('git gutter baseline fixture', false, String(error?.message || error));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
 
   console.log('\nImage preview');
   const imageRead = (await client.callTool({ name: 'read_image', arguments: { abs: pngPath } })).structuredContent;

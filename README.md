@@ -17,8 +17,11 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 - **多项目文件树**：读取 `~/.gemini/config/projects/*.json`，按项目名分组；同一文件夹被多个项目引用时分别出现在各自项目下，编辑任意一处即同一文件。目录随展开逐层读取，`node_modules` 这类大目录打开前不占开销。支持右键新建、重命名、复制路径、在资源管理器中显示、删除，以及拖拽移动。
 - **多文件标签**：顶部标签栏可同时打开多个文件；单击树为预览标签，双击或开始编辑后固定；按项目记住标签会话，支持 `Ctrl+W` / 中键关闭。
 - **Monaco 编辑器**：支持 js/ts/vue/json/html/css/md 以及 py/java/cpp/php/rs/sql 等常见文本格式的语法高亮，带关键字补全、查找替换、小地图与字体连字。
+- **更多文件可直接打开**：`.env`、`.env.development`、`.env.local` 等 `.env.*` 环境文件按文本打开并可编辑。文件树里其他不认识的后缀在 8 MB 以内也可以点开：内容是 UTF-8 文本就按文本编辑，二进制或非 UTF-8 文件则以只读十六进制分页查看。已知图片格式仍按图片预览，上限 10 MB。`Ctrl+P` 和全局搜索仍不收录这些未知后缀，环境文件除外。
 - **图片、SVG 与 README 预览**：png/jpg/gif/webp/bmp/ico/avif 图片在面板内直接查看（透明棋盘格、点击切换适应窗口与 1:1）；`.svg` 与 README 默认渲染并可一键切回源码，其他 Markdown 默认源码；README 里的相对与外部图片都会就地显示。
-- **保存、Diff 与 Git**：`Ctrl+S` 经由本地 MCP 服务写入，写前校验内容哈希，外部改动不会被静默覆盖；工作区改动用 diff2html 渲染，可查看单文件历史与提交内容；每个是仓库的项目文件夹单独识别，支持状态、暂存/取消暂存、提交、拉取/推送、单文件撤销、分支与切换。
+- **保存、Diff 与 Git**：`Ctrl+S` 经由本地 MCP 服务写入，写前校验内容哈希，外部改动不会被静默覆盖；如果保存时磁盘上的文件已被修改，本次不会写入，可选择比较、用我的内容覆盖、放弃我的修改并载入磁盘内容或取消，文件已被删除时可用编辑器里的内容重新创建；工作区改动用 diff2html 渲染，可查看单文件历史与提交内容；每个是仓库的项目文件夹单独识别，支持状态、暂存/取消暂存、提交、拉取/推送、单文件撤销、分支与切换。
+- **外部修改自动刷新**：面板大约每 1.5 秒检查一次磁盘，切回面板时也会再查一次。当前文件没有未保存修改时，外部改动会自动重新载入，并尽量保持光标和滚动位置；有未保存修改时不会覆盖正在编辑的内容，编辑器上方会出现提示，可以比较两边，或在确认后重新加载磁盘内容。其他已打开且没有未保存修改的标签，切回去时显示磁盘上的新内容；文件树会跟上外部的新增、删除和重命名，并保留展开状态和滚动位置。
+- **编辑器内的 Git 改动标记**：打开有改动的文件时，新增、修改和删除会直接标在行号旁边：绿色为新增，蓝色为修改，红色小三角表示此处删除了若干行；已暂存的改动以较浅的颜色显示。点击标记可在文件里查看这一处的旧内容和当前内容，并用「撤回更改」只撤回这一处。撤回只改编辑器，文件变为未保存，可用 `Ctrl+Z` 撤销，不会直接写入磁盘或提交。未跟踪、被忽略、有冲突、二进制的文件，以及不在 Git 仓库中的文件，不显示这些标记。
 - **内嵌终端**：真实的 PTY，运行 PowerShell 7（`pwsh`），可开多个标签，主题与字体独立配置，与 Agent 会话无关。
 - **快速打开与搜索替换**：`Ctrl+P` 跳转到当前项目任意文件（含可预览图片）；双击 `Shift` 打开「文件 + 代码」搜索，支持切换当前项目 / 所有项目、区分大小写（默认智能大小写）、全字匹配、正则与包含/排除 glob，支持单条、按文件与全部替换；全部替换前会确认受影响文件与命中数，写前校验哈希并生成可一键撤回的快照。
 - **代码大纲与语言服务（LSP）**：编辑器内可收起的「大纲 / 问题」抽屉，点击符号或问题即可跳转；`Ctrl+Shift+O` 呼出快速符号跳转。不内置语言服务器，也不扫描系统 `PATH`：优先使用项目自身已安装的服务器（项目 `node_modules` 或 Python 虚拟环境），也可用 `SIDEBENCH_LSP_<LANGUAGE>` 覆盖。未检测到服务器时降级为内置单文件大纲，并可在状态栏「一键安装」按需安装 `typescript-language-server` + TypeScript、Pyright、`@vue/language-server` 到独立用户数据目录（各语言独立隔离并持久记录依赖，插件升级/重装不受影响，安装新语言不会卸载已有语言服务器；Go / Rust 分别通过 `go install` / `rustup` 安装并存入该目录）。支持转到定义（`F12` / `Ctrl+Click`，未打开的目标文件会自动加载）、查找引用（`Shift+F12`）、悬停信息、文档大纲与诊断；未保存的编辑内容会实时同步给语言服务器。
@@ -41,7 +44,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ```text
 请帮我安装 antigravity-sidebench 插件：
-1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip
+1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip
 2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\.gemini\config\plugins；macOS / Linux：~/.gemini/config/plugins）
 3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules
 4. 已有旧版本直接覆盖，不要执行 npm install 或构建
@@ -52,7 +55,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 预构建包（7.3 MB）已包含构建好的面板和运行依赖，解压即用，不需要 `npm install`，也不需要构建。语言服务器未内置，需要时可在面板一键安装。
 
-1. 下载 [antigravity-sidebench-0.1.9-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip) 并保存到插件目录（目录不存在就先创建）：
+1. 下载 [antigravity-sidebench-0.2.0-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip) 并保存到插件目录（目录不存在就先创建）：
    - Windows：`%USERPROFILE%\.gemini\config\plugins`
    - macOS / Linux：`~/.gemini/config/plugins`
 2. 解压到插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层；若下载到了别处，把压缩包移到插件目录，或把命令里的文件名改成实际路径）：
@@ -61,14 +64,14 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive antigravity-sidebench-0.1.9-plugin.zip . -Force
+   Expand-Archive antigravity-sidebench-0.2.0-plugin.zip . -Force
    ```
 
    macOS / Linux：
 
    ```bash
    cd ~/.gemini/config/plugins
-   unzip -o -q antigravity-sidebench-0.1.9-plugin.zip
+   unzip -o -q antigravity-sidebench-0.2.0-plugin.zip
    ```
 
 3. 重启 Antigravity，打开 **Customizations → Plugins**，启用 **antigravity-sidebench**。
@@ -121,7 +124,7 @@ npm run build
 ## 安全边界
 
 - 读写全部发生在 MCP 服务端，iframe 不直接访问文件系统；路径必须落在 Antigravity 已注册的项目文件夹内，`..` 穿越与项目目录之外的路径一律拒绝。
-- 文件树展示完整目录（包括 `node_modules`、`.git`、`dist`、`build`、虚拟环境等，以及二进制与超大文件），只跳过符号链接以免指向项目外；编辑器可打开 8 MB 以内的 UTF-8 文本，图片可预览 10 MB 以内的常见格式。
+- 文件树展示完整目录（包括 `node_modules`、`.git`、`dist`、`build`、虚拟环境等，以及二进制与超大文件），只跳过符号链接以免指向项目外；编辑器可打开 8 MB 以内的 UTF-8 文本（包括 `.env.development` 等环境配置文件）；同大小限制内的其他二进制或非 UTF-8 文件以只读十六进制分页查看，图片可预览 10 MB 以内的常见格式。
 - 全局替换写入前逐文件校验内容哈希：搜索后被外部修改的文件会跳过并报告；替换后保留回滚快照，撤回时同样校验文件是否再次被改动。
 - `Ctrl+P` 与双击 `Shift` 的索引只收录源码，整棵跳过 `node_modules`、`.git`、`dist`、`build`、虚拟环境等（文件树仍完整显示）；需要连依赖一起搜索时，启动前设 `SIDEBENCH_INDEX_ALL=1`。
 - README 中的外部图片由本地 MCP 服务代取（仅 http/https、单体 5 MB 以内），拒绝本地与私有网络地址；面板本身不直接联网。

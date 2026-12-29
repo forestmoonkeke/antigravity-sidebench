@@ -68,11 +68,11 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: 'An editor that checks first',
-          body: 'Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing. The Outline / Problems drawer shows LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation; no language server is bundled, and TypeScript, Python, Vue, Go and Rust servers can be installed on demand with one click or used from the project.',
+          body: 'Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing, and if the file changed on disk it asks whether to compare, overwrite, reload or cancel. External changes refresh automatically: a file without unsaved edits reloads by itself, and unsaved edits are never overwritten. The Outline / Problems drawer shows LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation; no language server is bundled, and TypeScript, Python, Vue, Go and Rust servers can be installed on demand with one click or used from the project.',
         },
         {
           title: 'Diffs and history',
-          body: 'Working-tree changes render with diff2html. Open a file’s history, or a commit, without leaving the panel.',
+          body: 'Working-tree changes render with diff2html. Open a file’s history, or a commit, without leaving the panel. A changed file also shows its Git changes beside the line numbers, and clicking a marker lets you revert just that hunk.',
         },
         {
           title: 'Git for each folder',
@@ -94,7 +94,7 @@ export const COPY: Record<Lang, Copy> = {
         badge: 'Option 1 · Agent',
         title: 'Ask your agent to install',
         intro: 'Copy this paragraph and send it to the agent in Antigravity:',
-        prompt: 'Please install the antigravity-sidebench plugin:\n1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip\n2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\\.gemini\\config\\plugins; macOS / Linux: ~/.gemini/config/plugins)\n3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules\n4. If an older version already exists, overwrite it; do not run npm install or build\n5. When done, remind me to restart Antigravity and enable antigravity-sidebench',
+        prompt: 'Please install the antigravity-sidebench plugin:\n1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip\n2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\\.gemini\\config\\plugins; macOS / Linux: ~/.gemini/config/plugins)\n3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules\n4. If an older version already exists, overwrite it; do not run npm install or build\n5. When done, remind me to restart Antigravity and enable antigravity-sidebench',
       },
       pkg: {
         badge: 'Option 2 · Prebuilt package (recommended)',
@@ -174,11 +174,11 @@ export const COPY: Record<Lang, Copy> = {
         },
         {
           title: '写入前先校验的编辑器',
-          body: 'Monaco 提供高亮与查找替换；双击 Shift 可在当前项目或所有项目间搜索并替换，写入前校验哈希并支持一键撤回；Ctrl+S 同样先校验文件哈希再写入。大纲 / 问题抽屉展示 LSP 符号与诊断，支持 Ctrl+Shift+O 快速跳转、F12 转到定义与 Shift+F12 查找引用；不内置语言服务器，TypeScript、Python、Vue、Go、Rust 等语言服务器可在面板中一键按需安装，或直接使用项目自身已安装的服务器。',
+          body: 'Monaco 提供高亮与查找替换；双击 Shift 可在当前项目或所有项目间搜索并替换，写入前校验哈希并支持一键撤回；Ctrl+S 同样先校验文件哈希再写入；如果磁盘上的文件已被修改，会让你选择比较、覆盖、载入磁盘内容或取消。外部修改会自动刷新：没有未保存修改的文件会自行重新载入，未保存的修改不会被覆盖。大纲 / 问题抽屉展示 LSP 符号与诊断，支持 Ctrl+Shift+O 快速跳转、F12 转到定义与 Shift+F12 查找引用；不内置语言服务器，TypeScript、Python、Vue、Go、Rust 等语言服务器可在面板中一键按需安装，或直接使用项目自身已安装的服务器。',
         },
         {
           title: '差异与历史',
-          body: '工作区改动由 diff2html 渲染。查看单个文件的历史或某次提交，不用离开面板。',
+          body: '工作区改动由 diff2html 渲染。查看单个文件的历史或某次提交，不用离开面板。有改动的文件还会在行号旁标出 Git 改动，点击标记即可只撤回这一处。',
         },
         {
           title: '每个文件夹独立 Git',
@@ -200,7 +200,7 @@ export const COPY: Record<Lang, Copy> = {
         badge: '方式一 · 交给 Agent',
         title: '交给你的 Agent 安装',
         intro: '复制下面这段话发给 Antigravity 里的 Agent：',
-        prompt: '请帮我安装 antigravity-sidebench 插件：\n1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip\n2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\\.gemini\\config\\plugins；macOS / Linux：~/.gemini/config/plugins）\n3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules\n4. 已有旧版本直接覆盖，不要执行 npm install 或构建\n5. 装好后提醒我重启 Antigravity 并启用 antigravity-sidebench',
+        prompt: '请帮我安装 antigravity-sidebench 插件：\n1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip\n2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\\.gemini\\config\\plugins；macOS / Linux：~/.gemini/config/plugins）\n3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules\n4. 已有旧版本直接覆盖，不要执行 npm install 或构建\n5. 装好后提醒我重启 Antigravity 并启用 antigravity-sidebench',
       },
       pkg: {
         badge: '方式二 · 预构建包（推荐）',

@@ -76,7 +76,7 @@
     <a class="brand" href="#top">
       <svg class="ic brand-mark" aria-hidden="true"><use href="#i-logo"/></svg>
       <span class="brand-name">antigravity-sidebench</span>
-      <span class="brand-version">0.1.9</span>
+      <span class="brand-version">0.2.0</span>
     </a>
     <nav class="site-nav" aria-label="Primary">
       <a href="#features" data-i18n="nav.features">Features</a>
@@ -222,12 +222,12 @@
       <li class="feature">
         <svg class="ic feature-icon" aria-hidden="true"><use href="#i-file-code"/></svg>
         <h3 data-i18n="f3.title">An editor that checks first</h3>
-        <p data-i18n="f3.body">Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing. The Outline / Problems drawer surfaces LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation; no language server is bundled, and TypeScript, Python, Vue, Go and Rust servers can be installed on demand with one click or used from the project.</p>
+        <p data-i18n="f3.body">Monaco brings highlighting, find and replace. Double-tap Shift searches and replaces across files — in the current project or all projects — with hash-checked writes and one-click undo, and Ctrl+S verifies the file’s hash before writing, and if the file changed on disk it asks whether to compare, overwrite, reload or cancel. External changes refresh automatically: a file without unsaved edits reloads by itself, and unsaved edits are never overwritten. The Outline / Problems drawer surfaces LSP symbols and diagnostics, with Ctrl+Shift+O, F12 and Shift+F12 for navigation; no language server is bundled, and TypeScript, Python, Vue, Go and Rust servers can be installed on demand with one click or used from the project.</p>
       </li>
       <li class="feature">
         <svg class="ic feature-icon" aria-hidden="true"><use href="#i-git-compare"/></svg>
         <h3 data-i18n="f4.title">Diffs and history</h3>
-        <p data-i18n="f4.body">Working-tree changes render with diff2html. Open a file’s history, or a commit, without leaving the panel.</p>
+        <p data-i18n="f4.body">Working-tree changes render with diff2html. Open a file’s history, or a commit, without leaving the panel. A changed file also shows its Git changes beside the line numbers, and clicking a marker lets you revert just that hunk.</p>
       </li>
       <li class="feature">
         <svg class="ic feature-icon" aria-hidden="true"><use href="#i-git-branch"/></svg>
@@ -242,7 +242,7 @@
       <li class="feature">
         <svg class="ic feature-icon" aria-hidden="true"><use href="#i-image"/></svg>
         <h3 data-i18n="f7.title">Images, SVG and README, rendered</h3>
-        <p data-i18n="f7.body">PNG, JPG, GIF, WebP and BMP preview up to 10 MB on a transparency checkerboard; SVG and README render by default with a one-click switch back to source. Relative images are inlined, and remote ones are fetched by the local server.</p>
+        <p data-i18n="f7.body">PNG, JPG, GIF, WebP and BMP preview up to 10 MB on a transparency checkerboard; SVG and README render by default with a one-click switch back to source. Relative images are inlined, and remote ones are fetched by the local server. .env and .env.* files open as text, and other files open by content: UTF-8 text in the editor, binary or non-UTF-8 files up to 8 MB in a read-only hex view.</p>
       </li>
     </ul>
   </section>
@@ -261,7 +261,7 @@
         <p data-i18n="install.agent.intro">Copy this paragraph and send it to the agent in Antigravity:</p>
         <div class="prompt-block">
           <pre class="cmd cmd-block cmd-prompt" id="install-agent-prompt"><code data-i18n="install.agent.prompt">Please install the antigravity-sidebench plugin:
-1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip
+1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip
 2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\.gemini\config\plugins; macOS / Linux: ~/.gemini/config/plugins)
 3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules
 4. If an older version already exists, overwrite it; do not run npm install or build
@@ -281,7 +281,7 @@
         <ol class="install-steps">
           <li>
             <span data-i18n="install.pkg.step1a">Download</span>
-            <a href="https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip"><span class="install-file-name">antigravity-sidebench-0.1.9-plugin.zip</span></a>
+            <a href="https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip"><span class="install-file-name">antigravity-sidebench-0.2.0-plugin.zip</span></a>
             <span data-i18n="install.pkg.step1b">(7.3 MB) and save it to the plugins folder (create it if it does not exist):</span>
             <ul class="install-paths">
               <li>Windows: <code>%USERPROFILE%\.gemini\config\plugins</code></li>
@@ -294,7 +294,7 @@
               <p class="platform-label">Windows (PowerShell)</p>
               <div class="cmd-holder">
                 <pre class="cmd cmd-block" id="install-pkg-windows"><code>cd $HOME\.gemini\config\plugins
-Expand-Archive antigravity-sidebench-0.1.9-plugin.zip . -Force</code></pre>
+Expand-Archive antigravity-sidebench-0.2.0-plugin.zip . -Force</code></pre>
                 <button class="copy-icon" type="button" data-copy-target="install-pkg-windows">
                   <svg class="ic ic-sm" aria-hidden="true"><use href="#i-copy"/></svg>
                   <span class="sr-only" data-i18n="copy.action">Copy the install commands</span>
@@ -306,7 +306,7 @@ Expand-Archive antigravity-sidebench-0.1.9-plugin.zip . -Force</code></pre>
               <p class="platform-label">macOS / Linux</p>
               <div class="cmd-holder">
                 <pre class="cmd cmd-block" id="install-pkg-unix"><code>cd ~/.gemini/config/plugins
-unzip -o -q antigravity-sidebench-0.1.9-plugin.zip</code></pre>
+unzip -o -q antigravity-sidebench-0.2.0-plugin.zip</code></pre>
                 <button class="copy-icon" type="button" data-copy-target="install-pkg-unix">
                   <svg class="ic ic-sm" aria-hidden="true"><use href="#i-copy"/></svg>
                   <span class="sr-only" data-i18n="copy.action">Copy the install commands</span>

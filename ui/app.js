@@ -5,7 +5,8 @@ import {
   applyHostFonts,
 } from '@modelcontextprotocol/ext-apps';
 import './monaco-environment.js';
-import { createCodeEditor, preloadEditorFont, refreshMonacoAppearance, setDiagReporter } from './monaco-setup.js';
+import { createCodeEditor, preloadEditorFont, refreshMonacoAppearance, setDiagReporter, monaco } from './monaco-setup.js';
+import { createGitGutter } from './git-gutter.js';
 import { createLspController } from './lsp-ui.js';
 import { renderFileDiff2Html, renderFileDiffBody } from './diff2html-view.js';
 import { hydrateIcons, icon, iconEl } from './icons.js';
@@ -93,6 +94,7 @@ const el = {
   previewImage: $('previewImage'),
   previewImageEl: $('previewImageEl'),
   previewMarkdown: $('previewMarkdown'),
+  previewBinary: $('previewBinary'),
   previewNotice: $('previewNotice'),
   previewNoticeText: $('previewNoticeText'),
   lspSummaryBtn: $('lspSummaryBtn'),
@@ -291,6 +293,8 @@ const state = {
 };
 
 let codeEditor = null;
+/** @type {ReturnType<typeof createGitGutter> | null} */
+let gitGutter = null;
 let lspController = null;
 /** 与服务端 MAX_TEXT_BYTES 对齐：超过此大小只能看名字，不能在编辑器里打开。 */
 const MAX_OPEN_MB = 8;
@@ -332,6 +336,7 @@ function isSvgPath(abs) {
 
 /** 支持「源码 / 预览」切换的文件（Markdown 与 SVG）。 */
 function canPreviewInPlace(abs) {
+  if (state.docKind === 'binary' && abs === state.openAbs) return false;
   return Boolean(abs) && (isMarkdownPath(abs) || isSvgPath(abs));
 }
 
@@ -579,7 +584,7 @@ function updateNavButtons() {
 }
 
 function captureLiveNavEntry() {
-  if (!state.openAbs || state.docKind === 'image' || state.viewMode !== 'editor') return null;
+  if (!state.openAbs || state.docKind === 'image' || state.docKind === 'binary' || state.viewMode !== 'editor') return null;
   const vs = codeEditor?.saveViewState?.() || { lineNumber: 1, column: 1, scrollTop: 0, scrollLeft: 0 };
   return {
     abs: state.openAbs,
@@ -1164,10 +1169,19 @@ async function updateTabsAfterPathMove(from, to) {
     state.openAbs = to + state.openAbs.slice(from.length);
     openMovedTo = state.openAbs;
     state.dirty = false;
+    if (state.docKind === 'binary' && state.binaryData) {
+      state.binaryData = { ...state.binaryData, abs: state.openAbs };
+      renderBinaryPreview();
+    }
   }
   if (openBefore && openMovedTo) {
-    lspController?.onClosed(openBefore);
-    lspController?.onDocumentLoaded(openMovedTo, editorValue());
+    if (state.docKind === 'binary') {
+      lspController?.onClosed(openBefore);
+      lspController?.clearActive();
+    } else {
+      lspController?.onClosed(openBefore);
+      lspController?.onDocumentLoaded(openMovedTo, editorValue());
+    }
   }
   renderFileTabs();
   schedulePersistTabSessions();
@@ -1247,6 +1261,8 @@ async function refreshGitRepo(repoRoot) {
   // 仓库改动数变了，同步下拉里的红色数字。
   renderProjectOptions();
   syncProjectSelectLabel();
+  // 暂存 / 取消暂存 / 提交会改变行内改动标记的基准。
+  void gitGutter?.refresh();
 }
 
 async function refreshGitForOpenFile() {
@@ -1788,7 +1804,9 @@ async function runRepoPull(repoRoot, { fromHistory = false } = {}) {
       }
       if (state.openAbs) {
         const ok = pathKey(state.openAbs).startsWith(`${pathKey(repoRoot)}/`);
-        if (ok && !state.dirty) {
+        if (ok && !state.dirty && state.docKind === 'binary') {
+          try { await reloadBinaryPreview(); } catch { /* file deleted */ }
+        } else if (ok && !state.dirty) {
           try {
             const doc = await callTool('read_file', { abs: state.openAbs });
             applyDocToEditor(state.openAbs, doc.content);
@@ -2423,11 +2441,11 @@ function appendScmChangeRow(wrap, git, ch, side = 'unstaged') {
 function markDirty() {
   if (!state.openAbs) return;
   if (state.loadingDoc) return;
-  if (state.docKind === 'image') return;
+  if (state.docKind === 'image' || state.docKind === 'binary') return;
   if (!state.dirty) {
     state.dirty = true;
-    state.conflicted = false;
     el.save.disabled = false;
+    if (state.conflicted || state.diskMissing) updateExternalChangeBar();
     setFileState(`${basename(state.openAbs)} · 未保存`, 'dirty');
     setStatus('有未保存的更改 · Ctrl+S 保存');
     pinActiveTabIfNeeded();
@@ -2606,9 +2624,12 @@ function closeEditorPane() {
   const closingAbs = state.openAbs;
   if (closingAbs) lspController?.onClosed(closingAbs);
   state.openAbs = '';
+  gitGutter?.clearAll();
   state.version = '';
   state.dirty = false;
   state.conflicted = false;
+  state.diskMissing = false;
+  updateExternalChangeBar();
   state.saving = false;
   state.docKind = 'text';
   state.fileView = 'source';
@@ -2625,6 +2646,7 @@ function closeEditorPane() {
   el.code.classList.add('hidden');
   el.preview.classList.add('hidden');
   el.previewMarkdown.replaceChildren();
+  clearBinaryPreview();
   el.previewImageEl.removeAttribute('src');
   el.empty.classList.remove('hidden');
   setFileState('未选择文件');
@@ -2728,7 +2750,9 @@ function flushEditorToTabRecord() {
     text: state.docKind === 'text' ? editorValue() : '',
     imageBytes: state.imageBytes,
     imageError: state.imageError,
+    ...(state.docKind === 'binary' ? { binaryData: state.binaryData } : {}),
   };
+  if (state.docKind !== 'text' && state.diskStamp) state.tabStamps?.set(pathKey(state.openAbs), state.diskStamp);
 }
 
 function pinFileTab(abs) {
@@ -2826,6 +2850,8 @@ async function restoreEditorFromCache(abs, cache) {
   state.version = cache.version || '';
   state.dirty = cache.dirty;
   state.conflicted = cache.conflicted;
+  state.diskStamp = state.tabStamps?.get(pathKey(abs)) || '';
+  state.diskMissing = Boolean(state.tabMissing?.has(pathKey(abs)));
   state.docKind = cache.docKind || 'text';
   state.fileView = cache.fileView || 'source';
   state.imageBytes = cache.imageBytes || 0;
@@ -2835,6 +2861,11 @@ async function restoreEditorFromCache(abs, cache) {
   state.mdRenderToken += 1;
   switchViewMode('editor');
   el.empty.classList.add('hidden');
+  if (state.docKind === 'binary' && cache.binaryData) {
+    showBinaryPreview({ ...cache.binaryData, abs });
+    renderTree();
+    return;
+  }
   if (state.docKind === 'image') {
     setEditorValue('', { silent: true });
     el.save.disabled = true;
@@ -2872,6 +2903,9 @@ async function activateFileTab(abs, { skipDiscard = false } = {}) {
   }
   renderFileTabs();
   schedulePersistTabSessions();
+  updateExternalChangeBar();
+  void gitGutter?.refresh();
+  void pollFileSystem();
   return true;
 }
 
@@ -3566,6 +3600,10 @@ async function reloadAfterRevert(paths) {
   }
   if (!state.openAbs || !paths.some((p) => pathEquals(p, state.openAbs))) return;
   try {
+    if (state.docKind === 'binary') {
+      await reloadBinaryPreview();
+      return;
+    }
     const doc = await callTool('read_file', { abs: state.openAbs });
     applyDocToEditor(state.openAbs, doc.content);
     state.version = doc.version;
@@ -3785,6 +3823,7 @@ function svgDataUrl(source) {
 }
 
 function hidePreviewLayers() {
+  el.previewBinary.classList.add('hidden');
   el.previewImage.classList.add('hidden');
   el.previewMarkdown.classList.add('hidden');
   el.previewNotice.classList.add('hidden');
@@ -3826,6 +3865,10 @@ function renderMarkdownPreview() {
 function showPreviewView() {
   const abs = state.openAbs;
   if (!abs) return;
+  if (state.docKind === 'binary') {
+    renderBinaryPreview();
+    return;
+  }
   if (state.docKind === 'image') {
     if (state.imageError) {
       showPreviewNotice(state.imageError);
@@ -3867,8 +3910,9 @@ function applyFileView() {
     return;
   }
   el.empty.classList.add('hidden');
-  const wantPreview = state.docKind === 'image'
+  const wantPreview = state.docKind === 'image' || state.docKind === 'binary'
     || (canPreviewInPlace(abs) && state.fileView === 'preview');
+  if (state.docKind !== 'binary') el.previewBinary.classList.add('hidden');
   el.code.classList.toggle('hidden', wantPreview);
   el.preview.classList.toggle('hidden', !wantPreview);
   updateViewToggle();
@@ -3895,6 +3939,10 @@ function updateViewToggle() {
 function refreshFileStateLabel() {
   const abs = state.openAbs;
   if (!abs || state.docKind === 'image') return;
+  if (state.docKind === 'binary') {
+    setFileState(basename(abs) + ' · 只读 · 十六进制', 'saved');
+    return;
+  }
   const flags = [];
   if (state.dirty) flags.push('未保存');
   else if (state.fileView === 'preview') flags.push('预览');
@@ -3955,6 +4003,8 @@ async function loadImageIntoEditor(abs) {
     if (!asset?.base64 || !asset?.mime) throw new Error('未收到图片内容');
     const dataUrl = imageDataUrl(asset);
     state.imageCache.set(pathKey(asset.abs), dataUrl);
+    if (!isActiveAbs(asset.abs)) state.diskStamp = '';
+    state.diskMissing = false;
     state.openAbs = asset.abs;
     state.docKind = 'image';
     state.fileView = 'preview';
@@ -4001,6 +4051,121 @@ async function loadImageIntoEditor(abs) {
   renderFileTabs();
 }
 
+function clearBinaryPreview() {
+  state.binaryData = null;
+  el.previewBinary.classList.add('hidden');
+  el.previewBinary.replaceChildren();
+}
+
+function showBinaryPreview(doc) {
+  if (!isActiveAbs(doc.abs)) state.diskStamp = '';
+  state.diskMissing = false;
+  state.openAbs = doc.abs;
+  state.docKind = 'binary';
+  state.fileView = 'preview';
+  state.version = '';
+  state.dirty = false;
+  state.conflicted = false;
+  state.saving = false;
+  state.imageMeta = null;
+  state.imageBytes = 0;
+  state.imageError = '';
+  state.mdRenderToken += 1;
+  state.binaryData = { ...doc };
+  setEditorValue('', { silent: true });
+  lspController?.clearActive();
+  el.save.disabled = true;
+  switchViewMode('editor');
+  el.empty.classList.add('hidden');
+  applyFileView();
+  setFileState(basename(doc.abs) + ' · 只读 · 十六进制', 'saved');
+  setStatus(doc.abs + ' · 只读 · ' + formatSize(doc.bytes));
+}
+
+function renderBinaryPreview() {
+  const doc = state.binaryData;
+  if (!doc) return;
+  hidePreviewLayers();
+  el.previewImageEl.removeAttribute('src');
+  const raw = atob(doc.base64 || '');
+  const count = raw.length;
+  const bar = document.createElement('div');
+  bar.className = 'preview-binary-bar';
+
+  const summary = document.createElement('span');
+  summary.textContent = count
+    ? '非 UTF-8 文本或二进制文件 · 只读 · 字节 ' + doc.offset + '–' + (doc.offset + count - 1) + ' / ' + doc.bytes
+    : '空文件 · 只读';
+  const prev = document.createElement('button');
+  const next = document.createElement('button');
+  prev.type = next.type = 'button';
+  prev.textContent = '上一页';
+  next.textContent = '下一页';
+  const pageSize = 2048;
+  prev.disabled = doc.offset <= 0;
+  next.disabled = doc.offset + count >= doc.bytes;
+
+  async function go(offset) {
+    if (prev.dataset.loading === '1') return;
+    prev.dataset.loading = '1';
+    prev.disabled = next.disabled = true;
+    try {
+      const page = await callTool('read_file', { abs: doc.abs, preview: true, binaryOffset: offset });
+      if (state.docKind !== 'binary' || state.binaryData !== doc) return;
+      if (page.kind !== 'binary') throw new Error('未收到二进制内容');
+      state.binaryData = { ...page };
+      flushEditorToTabRecord();
+      renderBinaryPreview();
+    } catch (error) {
+      if (state.docKind === 'binary' && state.binaryData === doc) {
+        delete prev.dataset.loading;
+        prev.disabled = doc.offset <= 0;
+        next.disabled = doc.offset + count >= doc.bytes;
+        toast(error.message || '无法读取文件');
+      }
+    }
+  }
+  prev.addEventListener('click', () => void go(Math.max(0, doc.offset - pageSize)));
+  next.addEventListener('click', () => void go(doc.offset + count));
+  bar.append(summary);
+  if (doc.bytes > pageSize || doc.offset > 0) bar.append(prev, next);
+
+  const lines = [];
+  for (let i = 0; i < count; i += 16) {
+    const hex = [];
+    let chars = '';
+    for (let j = i; j < Math.min(i + 16, count); j += 1) {
+      const b = raw.charCodeAt(j);
+      hex.push(b.toString(16).padStart(2, '0'));
+      chars += b >= 32 && b <= 126 ? String.fromCharCode(b) : '.';
+    }
+    const left = hex.slice(0, 8).join(' ').padEnd(23, ' ');
+    const right = hex.slice(8).join(' ').padEnd(23, ' ');
+    lines.push((doc.offset + i).toString(16).padStart(8, '0') + '  ' + left + '  ' + right + '  |' + chars + '|');
+  }
+  const data = document.createElement('pre');
+  data.className = 'preview-binary-data';
+  data.textContent = lines.join('\n');
+  el.previewBinary.replaceChildren(bar, data);
+  el.previewBinary.classList.remove('hidden');
+  el.preview.classList.remove('hidden');
+}
+
+async function reloadBinaryPreview() {
+  const abs = state.openAbs;
+  const current = state.binaryData;
+  const doc = await callTool('read_file', { abs, preview: true });
+  if (state.docKind !== 'binary' || state.openAbs !== abs || state.binaryData !== current) return true;
+  if (doc.kind === 'binary') {
+    showBinaryPreview(doc);
+    flushEditorToTabRecord();
+    renderFileTabs();
+  } else {
+    await loadFileIntoEditor(abs);
+  }
+  return true;
+}
+
 /** 将文件内容载入当前编辑器（标签切换与 requestOpenFile 调用；不负责标签栏逻辑）。 */
 async function loadFileIntoEditor(abs) {
   saveEditorViewStateFor(state.openAbs);
@@ -4012,21 +4177,35 @@ async function loadFileIntoEditor(abs) {
       /* 展开失败不影响直接预览 */
     }
     await loadImageIntoEditor(abs);
+    await stampActiveDisk();
+    gitGutter?.clearAll();
     return;
   }
 
   setStatus('正在打开文件…');
   try {
     await expandPathTo(abs);
-    const doc = await callTool('read_file', { abs });
+    const doc = await callTool('read_file', { abs, preview: true });
     if (typeof doc.content !== 'string') {
       throw new Error('未收到文件内容');
     }
+    if (doc.kind === 'binary') {
+      showBinaryPreview(doc);
+      renderTree();
+      renderFileTabs();
+      await stampActiveDisk();
+      gitGutter?.clearAll();
+      return;
+    }
+    state.binaryData = null;
     state.openAbs = doc.abs;
     state.docKind = 'text';
     state.version = doc.version;
+    state.diskStamp = doc.version;
     state.dirty = false;
     state.conflicted = false;
+    state.diskMissing = false;
+    updateExternalChangeBar();
     state.imageMeta = null;
     state.imageBytes = 0;
     state.imageError = '';
@@ -4046,6 +4225,7 @@ async function loadFileIntoEditor(abs) {
     renderFileTabs();
     restoreEditorViewStateFor(doc.abs);
     if (state.fileView === 'source') codeEditor.focus();
+    void gitGutter?.refresh();
   } catch (error) {
     setStatus('打开文件失败');
     toast(error.message || '无法打开此文件');
@@ -4852,42 +5032,48 @@ function findTabRecordInSession(projectId, abs) {
 /** 保存指定的已打开未保存标签；返回 { ok, versions, error }。 */
 async function saveDirtyTabs(dirtyTabs) {
   const versions = {};
+  const saveOne = async (abs, content, version) => {
+    try {
+      return await callTool('save_file', { abs, content, expectedVersion: version });
+    } catch (error) {
+      if (!isSaveConflictError(error.message)) throw error;
+      const resolved = await resolveSaveConflict(abs, content, error.message);
+      if (!resolved) throw new Error(`${basename(abs)} 未保存：磁盘上的文件已被外部修改或删除。`);
+      return null;
+    }
+  };
   try {
     let savedAny = false;
     for (const tab of dirtyTabs) {
       if (tab.active && state.openAbs && pathEquals(tab.abs, state.openAbs)) {
-        if (!state.dirty || state.docKind === 'image') continue;
-        if (state.conflicted) throw new Error(`${basename(tab.abs)} 已存在外部修改冲突，请先刷新。`);
-        const doc = await callTool('save_file', {
-          abs: state.openAbs,
-          content: editorValue(),
-          expectedVersion: state.version,
-        });
-        state.version = doc.version;
-        state.dirty = false;
-        state.conflicted = false;
-        state.imageCache.delete(pathKey(doc.abs));
-        refreshFileStateLabel();
-        setStatus(`${doc.abs} · ${formatSize(doc.bytes)} · 已保存`);
+        if (!state.dirty || state.docKind === 'image' || state.docKind === 'binary') continue;
+        const doc = await saveOne(state.openAbs, editorValue(), state.version);
+        if (doc) {
+          state.version = doc.version;
+          state.dirty = false;
+          state.conflicted = false;
+          state.diskMissing = false;
+          state.imageCache.delete(pathKey(doc.abs));
+          refreshFileStateLabel();
+          setStatus(`${doc.abs} · ${formatSize(doc.bytes)} · 已保存`);
+          versions[doc.abs] = doc.version;
+        }
         flushEditorToTabRecord();
         renderFileTabs();
-        versions[doc.abs] = doc.version;
+        updateExternalChangeBar();
         savedAny = true;
         continue;
       }
       const rec = tab.rec || findTabRecordInSession(tab.projectId, tab.abs);
       const cache = rec?.cache;
-      if (!rec || !cache?.dirty || cache.docKind === 'image') continue;
-      if (cache.conflicted) throw new Error(`${basename(tab.abs)} 已存在外部修改冲突，请先刷新。`);
-      const doc = await callTool('save_file', {
-        abs: tab.abs,
-        content: cache.text ?? '',
-        expectedVersion: cache.version || '',
-      });
-      cache.version = doc.version;
-      cache.dirty = false;
-      cache.conflicted = false;
-      versions[doc.abs] = doc.version;
+      if (!rec || !cache?.dirty || cache.docKind === 'image' || cache.docKind === 'binary') continue;
+      const doc = await saveOne(tab.abs, cache.text ?? '', cache.version || '');
+      if (doc) {
+        cache.version = doc.version;
+        cache.dirty = false;
+        cache.conflicted = false;
+        versions[doc.abs] = doc.version;
+      }
       savedAny = true;
     }
     if (savedAny) renderFileTabs();
@@ -5427,27 +5613,27 @@ async function acceptQuickOpen(index) {
 
 async function saveCurrentFile() {
   if (!state.openAbs || !state.dirty) return;
-  if (state.docKind === 'image') return;
-  if (state.conflicted) {
-    toast('文件已被外部修改，请先刷新再保存。');
-    return;
-  }
+  if (state.docKind === 'image' || state.docKind === 'binary') return;
   if (state.saving) return;
 
   state.saving = true;
   el.save.disabled = true;
   setFileState(`${basename(state.openAbs)} · 保存中…`, 'dirty');
   const savedContent = editorValue();
+  const savedAbs = state.openAbs;
+  let conflictMessage = '';
 
   try {
     const doc = await callTool('save_file', {
-      abs: state.openAbs,
+      abs: savedAbs,
       content: savedContent,
       expectedVersion: state.version,
     });
     state.version = doc.version;
-    state.dirty = false;
+    state.diskStamp = doc.version;
+    state.dirty = editorValue() !== savedContent;
     state.conflicted = false;
+    state.diskMissing = false;
     // 该文件可能被 README 当作图片引用，保存后丢弃旧缓存。
     state.imageCache.delete(pathKey(doc.abs));
     lspController?.onSaved(doc.abs, savedContent);
@@ -5455,15 +5641,21 @@ async function saveCurrentFile() {
     setStatus(`${doc.abs} · ${formatSize(doc.bytes)} · 已保存`);
     flushEditorToTabRecord();
     renderFileTabs();
+    updateExternalChangeBar();
     await refreshGitForOpenFile();
   } catch (error) {
-    state.conflicted = true;
-    setFileState(`${basename(state.openAbs)} · 冲突`, 'error');
-    setStatus('外部修改冲突 · 请刷新');
-    toast(error.message || '保存失败');
+    const message = error.message || '保存失败';
+    if (isSaveConflictError(message)) {
+      conflictMessage = message;
+    } else {
+      toast(message);
+    }
     el.save.disabled = false;
   } finally {
     state.saving = false;
+  }
+  if (conflictMessage && isActiveAbs(savedAbs)) {
+    await resolveSaveConflict(savedAbs, savedContent, conflictMessage);
   }
 }
 
@@ -5903,7 +6095,13 @@ el.refresh.addEventListener('click', async () => {
   }
   await loadAll();
   void runBackgroundGitFetch({ force: true, notifyNew: true });
-  if (state.openAbs) {
+  if (state.openAbs && state.docKind === 'binary') {
+    try {
+      await reloadBinaryPreview();
+    } catch (error) {
+      toast(error.message || '无法读取文件');
+    }
+  } else if (state.openAbs) {
     try {
       const doc = await callTool('read_file', { abs: state.openAbs });
       state.version = doc.version;
@@ -6082,6 +6280,17 @@ function initEditor() {
     },
   });
   lspController.attachEditor(codeEditor.editor);
+  gitGutter = createGitGutter({
+    monaco,
+    callTool,
+    getEditor: () => codeEditor?.editor || null,
+    getActive: () => ({ abs: state.openAbs, docKind: state.docKind }),
+    markEdited: () => {
+      // A revert is an ordinary edit: mark unsaved unless it restored the saved text.
+      markDirty();
+    },
+  });
+  gitGutter.bind();
 }
 
 function hideBootScreen() {
@@ -6172,11 +6381,585 @@ async function boot() {
     await restoreProjectTabsIfAny();
     hideBootScreen();
     startGitAutoFetch();
+    startFileSystemPolling();
   } catch (error) {
     hideBootScreen();
     setStatus('antigravity-sidebench 连接失败');
     toast(error?.message || '请确认 MCP 服务已启动。');
   }
+}
+
+
+/* ------------------------------------------------- automatic external refresh */
+
+/**
+ * VS Code 的做法：磁盘上的文件被外部改动时，没有未保存修改的文件直接重新载入；
+ * 有未保存修改的文件保留用户内容并标记冲突，保存时再让用户选择（比较 / 覆盖 / 放弃本地修改）。
+ * 面板是沙箱 iframe，无法接收文件系统事件，所以定时向服务端查询已打开文件的内容哈希
+ * 和已列出目录的条目签名。
+ */
+const FS_POLL_INTERVAL_MS = 1500;
+state.diskStamp = '';
+state.tabStamps = new Map();
+state.tabMissing = new Set();
+state.diskMissing = false;
+state.missingSeen = new Map();
+state.dirSignatures = new Map();
+state.fsPollBusy = false;
+state.fsPollTimer = null;
+state.treeRefreshDeferred = false;
+state.conflictDialogOpen = false;
+
+function collectOpenTabRecords() {
+  const out = [];
+  for (const [projectId, sess] of state.tabSessions) {
+    for (const rec of sess.tabs ?? []) out.push({ projectId, rec });
+  }
+  return out;
+}
+
+function isActiveAbs(abs) {
+  return Boolean(state.openAbs) && pathEquals(abs, state.openAbs);
+}
+
+function renderTreeKeepingScroll() {
+  const top = el.tree.scrollTop;
+  const left = el.tree.scrollLeft;
+  renderTree();
+  el.tree.scrollTop = top;
+  el.tree.scrollLeft = left;
+}
+
+function treeInteractionActive() {
+  if (state.treeInlineCreate) return true;
+  if (el.treeMenu && !el.treeMenu.classList.contains('hidden')) return true;
+  if (el.newFileBar && !el.newFileBar.classList.contains('hidden')) return true;
+  return false;
+}
+
+async function refreshChangedDirs(changed) {
+  let updated = false;
+  for (const dir of changed) {
+    const key = dirKey(dir.abs);
+    if (!dir.exists) {
+      state.dirCache.delete(key);
+      state.dirSignatures.delete(key);
+      updated = true;
+      continue;
+    }
+    if (!state.dirCache.has(key)) {
+      state.dirSignatures.set(key, dir.signature);
+      continue;
+    }
+    try {
+      const data = await callTool('list_dir', { abs: dir.abs });
+      state.dirCache.set(key, {
+        items: Array.isArray(data.items) ? data.items : [],
+        truncated: Boolean(data.truncated),
+      });
+      state.dirSignatures.set(key, dir.signature);
+      updated = true;
+    } catch {
+      /* 目录可能刚被删除，下一轮再处理 */
+    }
+  }
+  if (!updated) return;
+  if (treeInteractionActive()) {
+    state.treeRefreshDeferred = true;
+    return;
+  }
+  renderTreeKeepingScroll();
+  // 文件增删后 Git 改动数也可能变化。
+  void refreshGitForOpenFile().catch(() => {});
+}
+
+/** 把磁盘上的最新内容载入当前文件（仅用于没有未保存修改的情况），保留光标与滚动位置。 */
+async function reloadActiveFromDisk({ quiet = false } = {}) {
+  const abs = state.openAbs;
+  if (!abs) return;
+  if (state.docKind === 'binary') {
+    try { await reloadBinaryPreview(); } catch { /* 下一轮再试 */ }
+    await stampActiveDisk();
+    return;
+  }
+  if (state.docKind === 'image') {
+    state.imageCache.delete(pathKey(abs));
+    await loadImageIntoEditor(abs);
+    await stampActiveDisk();
+    flushEditorToTabRecord();
+    return;
+  }
+  let doc;
+  try {
+    doc = await callTool('read_file', { abs, preview: true });
+  } catch {
+    return;
+  }
+  if (!isActiveAbs(abs) || state.dirty) return;
+  if (doc.kind === 'binary') {
+    await loadFileIntoEditor(abs);
+    await stampActiveDisk();
+    return;
+  }
+  saveEditorViewStateFor(abs);
+  applyDocToEditor(abs, doc.content);
+  restoreEditorViewStateFor(abs);
+  state.version = doc.version;
+  state.diskStamp = doc.version;
+  state.diskMissing = false;
+  state.conflicted = false;
+  state.imageCache.delete(pathKey(abs));
+  el.save.disabled = true;
+  refreshFileStateLabel();
+  scheduleMarkdownPreview();
+  if (!quiet) setStatus(abs + ' · 已自动更新为磁盘上的最新内容');
+  flushEditorToTabRecord();
+  renderFileTabs();
+  updateExternalChangeBar();
+  void gitGutter?.refresh();
+}
+
+/** 二进制 / 图片没有内容版本号，打开后记录一次磁盘哈希作为基准。 */
+async function stampActiveDisk() {
+  const abs = state.openAbs;
+  if (!abs || (state.docKind !== 'binary' && state.docKind !== 'image')) return;
+  try {
+    const snap = await callTool('fs_snapshot', { files: [abs] });
+    const info = snap.files?.[0];
+    if (isActiveAbs(abs) && info?.exists) {
+      state.diskStamp = info.version;
+      state.diskMissing = false;
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function markActiveConflict({ missing }) {
+  state.conflicted = true;
+  state.diskMissing = Boolean(missing);
+  setFileState(basename(state.openAbs) + (missing ? ' · 已在磁盘上删除' : ' · 外部修改冲突'), 'error');
+  flushEditorToTabRecord();
+  renderFileTabs();
+  updateExternalChangeBar();
+}
+
+async function handleActiveFileSnapshot(info) {
+  const abs = state.openAbs;
+  if (!abs || state.saving) return;
+  const key = pathKey(abs);
+  if (!info.exists) {
+    if (state.diskMissing) return;
+    // 许多编辑器保存时先写临时文件再改名，短暂消失不算删除，连续两次看不到才算。
+    const seen = (state.missingSeen.get(key) || 0) + 1;
+    state.missingSeen.set(key, seen);
+    if (seen < 2) return;
+    if (state.dirty) {
+      markActiveConflict({ missing: true });
+    } else {
+      state.diskMissing = true;
+      setFileState(basename(abs) + ' · 已在磁盘上删除', 'error');
+      updateExternalChangeBar();
+    }
+    return;
+  }
+  state.missingSeen.delete(key);
+  const reappeared = state.diskMissing;
+  state.diskMissing = false;
+  const isText = state.docKind === 'text';
+  const known = isText ? state.version : state.diskStamp;
+  if (!known) {
+    if (!isText) state.diskStamp = info.version;
+    if (reappeared) updateExternalChangeBar();
+    return;
+  }
+  if (info.version === known && !reappeared) {
+    if (state.conflicted) {
+      state.conflicted = false;
+      refreshFileStateLabel();
+    }
+    updateExternalChangeBar();
+    return;
+  }
+  if (info.version === known && reappeared) {
+    updateExternalChangeBar();
+    return;
+  }
+  if (state.dirty) {
+    state.diskStamp = info.version;
+    markActiveConflict({ missing: false });
+    return;
+  }
+  await reloadActiveFromDisk();
+  if (!isText && isActiveAbs(abs)) state.diskStamp = info.version;
+}
+
+function handleInactiveTabSnapshot(rec, info) {
+  const cache = rec.cache;
+  if (!cache) return; // 没有缓存的标签，打开时本来就会从磁盘读取。
+  const isText = (cache.docKind || 'text') === 'text';
+  const tkey = pathKey(rec.abs);
+  if (!info.exists) {
+    state.tabMissing.add(tkey);
+    if (cache.dirty) cache.conflicted = true;
+    return;
+  }
+  const reappeared = state.tabMissing.has(tkey);
+  state.tabMissing.delete(tkey);
+  const known = isText ? cache.version : state.tabStamps.get(tkey);
+  if (!known) {
+    if (!isText) state.tabStamps.set(tkey, info.version);
+    return;
+  }
+  if (info.version === known && !reappeared) return;
+  if (info.version === known) return;
+  if (cache.dirty) {
+    cache.conflicted = true;
+  } else {
+    rec.cache = null; // 下次切到这个标签时从磁盘重新读取。
+  }
+}
+
+async function pollFileSystem() {
+  if (state.fsPollBusy || document.visibilityState === 'hidden') return;
+  if (!state.groups.length) return;
+  state.fsPollBusy = true;
+  try {
+    if (state.treeRefreshDeferred && !treeInteractionActive()) {
+      state.treeRefreshDeferred = false;
+      renderTreeKeepingScroll();
+    }
+    flushEditorToTabRecord();
+    const tabs = collectOpenTabRecords();
+    const files = [...new Set(tabs.map(({ rec }) => rec.abs))];
+    const dirs = [];
+    for (const [key] of state.dirCache) {
+      // dirCache 的键是规范化路径；找回原始路径。
+      const abs = originalDirPath(key);
+      if (abs) dirs.push(abs);
+    }
+    const snap = await callTool('fs_snapshot', { files: files.slice(0, 200), dirs: dirs.slice(0, 500) });
+    const byAbs = new Map((snap.files ?? []).map((f) => [pathKey(f.abs), f]));
+    let tabsChanged = false;
+    for (const { rec } of tabs) {
+      const info = byAbs.get(pathKey(rec.abs));
+      if (!info) continue;
+      if (isActiveAbs(rec.abs) && state.selectedProjectId) {
+        const sess = getCurrentProjectSession();
+        if (sess?.tabs.includes(rec)) {
+          await handleActiveFileSnapshot(info);
+          continue;
+        }
+      }
+      const before = rec.cache;
+      handleInactiveTabSnapshot(rec, info);
+      if (rec.cache !== before) tabsChanged = true;
+    }
+    if (tabsChanged) renderFileTabs();
+
+    const changed = [];
+    for (const dir of snap.dirs ?? []) {
+      const key = dirKey(dir.abs);
+      const prev = state.dirSignatures.get(key);
+      if (prev === undefined) {
+        if (dir.exists) state.dirSignatures.set(key, dir.signature);
+        continue;
+      }
+      if (!dir.exists || prev !== dir.signature) changed.push(dir);
+    }
+    if (changed.length) await refreshChangedDirs(changed);
+    // 外部的 git add / commit / checkout 不会改变文件内容，但会改变标记基准。
+    if (state.openAbs && state.docKind === 'text') void gitGutter?.refresh();
+  } catch {
+    /* 服务端暂时不可用时下一轮再试 */
+  } finally {
+    state.fsPollBusy = false;
+  }
+}
+
+function originalDirPath(key) {
+  for (const group of state.groups ?? []) {
+    for (const folder of group.folders ?? []) {
+      if (dirKey(folder.folder) === key) return folder.folder;
+    }
+  }
+  for (const entry of state.dirCache.values()) {
+    for (const item of entry.items ?? []) {
+      if (item.type === 'directory' && dirKey(item.abs) === key) return item.abs;
+    }
+  }
+  return '';
+}
+
+function startFileSystemPolling() {
+  if (state.fsPollTimer) clearInterval(state.fsPollTimer);
+  state.fsPollTimer = setInterval(() => void pollFileSystem(), FS_POLL_INTERVAL_MS);
+  setTimeout(() => void pollFileSystem(), 300);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void pollFileSystem();
+  });
+  window.addEventListener('focus', () => void pollFileSystem());
+}
+
+/* --------------------------------------------------------- conflict UI */
+
+function ensureExternalChangeBar() {
+  let bar = document.getElementById('externalChangeBar');
+  if (bar) return bar;
+  bar = document.createElement('div');
+  bar.id = 'externalChangeBar';
+  bar.className = 'external-change-bar hidden';
+  bar.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  text.className = 'external-change-text';
+  bar.append(text);
+  for (const [act, label] of [['compare', '比较'], ['reload', '重新加载磁盘内容'], ['recreate', '重新创建文件']]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.act = act;
+    btn.textContent = label;
+    btn.addEventListener('click', () => void onExternalBarAction(act));
+    bar.append(btn);
+  }
+  const anchor = el.fileTabsBar || document.getElementById('code');
+  anchor.parentNode.insertBefore(bar, anchor.nextSibling);
+  return bar;
+}
+
+function updateExternalChangeBar() {
+  const bar = ensureExternalChangeBar();
+  const abs = state.openAbs;
+  const show = Boolean(abs) && (state.conflicted || state.diskMissing) && state.docKind === 'text';
+  bar.classList.toggle('hidden', !show);
+  if (!show) return;
+  const text = bar.querySelector('.external-change-text');
+  const missing = state.diskMissing;
+  if (missing && state.dirty) {
+    text.textContent = '「' + basename(abs) + '」已在磁盘上被删除。你的未保存修改仍保留在这里。';
+  } else if (missing) {
+    text.textContent = '「' + basename(abs) + '」已在磁盘上被删除。这里保留的是删除前的内容。';
+  } else {
+    text.textContent = '「' + basename(abs) + '」已被其他程序修改。你的未保存修改已保留，保存时可以选择如何处理。';
+  }
+  bar.querySelector('[data-act="compare"]').classList.toggle('hidden', missing);
+  bar.querySelector('[data-act="recreate"]').classList.toggle('hidden', !missing);
+  bar.querySelector('[data-act="reload"]').textContent = missing ? '关闭提示' : '重新加载磁盘内容';
+}
+
+async function onExternalBarAction(act) {
+  const abs = state.openAbs;
+  if (!abs) return;
+  if (act === 'compare') {
+    await openConflictCompare(abs, editorValue());
+    return;
+  }
+  if (act === 'recreate') {
+    await overwriteDiskWithLocal(abs, editorValue(), { recreate: true });
+    return;
+  }
+  if (state.diskMissing) {
+    state.diskMissing = false;
+    updateExternalChangeBar();
+    return;
+  }
+  if (state.dirty) {
+    const ok = await confirmDiscardUnsaved(basename(abs));
+    if (!ok) return;
+    state.dirty = false;
+  }
+  state.conflicted = false;
+  await reloadActiveFromDisk({ quiet: true });
+  setStatus(abs + ' · 已重新加载磁盘内容');
+}
+
+let conflictDiffEditor = null;
+
+async function openConflictCompare(abs, localText) {
+  let disk;
+  try {
+    disk = await callTool('read_file', { abs, preview: true });
+  } catch (error) {
+    toast(error.message || '无法读取磁盘上的文件');
+    return;
+  }
+  if (disk.kind === 'binary' || typeof disk.content !== 'string') {
+    toast('磁盘上的文件已不是文本，无法比较。');
+    return;
+  }
+  let overlay = document.getElementById('conflictCompareOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'conflictCompareOverlay';
+    overlay.className = 'conflict-compare-overlay hidden';
+    overlay.innerHTML = '<div class="conflict-compare-panel" role="dialog" aria-modal="true">'
+      + '<div class="conflict-compare-head"><strong class="conflict-compare-title"></strong>'
+      + '<span>左侧：磁盘上的内容 · 右侧：这里的内容（只读比较）</span></div>'
+      + '<div class="conflict-compare-body"></div>'
+      + '<div class="conflict-compare-actions"></div></div>';
+    document.body.append(overlay);
+  }
+  overlay.querySelector('.conflict-compare-title').textContent = '比较 · ' + basename(abs);
+  const body = overlay.querySelector('.conflict-compare-body');
+  conflictDiffEditor?.dispose();
+  conflictDiffEditor = monaco.editor.createDiffEditor(body, {
+    readOnly: true,
+    originalEditable: false,
+    automaticLayout: true,
+    renderSideBySide: true,
+  });
+  const language = codeEditor?.getModel?.()?.getLanguageId?.() || 'plaintext';
+  const original = monaco.editor.createModel(disk.content, undefined);
+  const modified = monaco.editor.createModel(localText, undefined);
+  conflictDiffEditor.setModel({ original, modified });
+  const actions = overlay.querySelector('.conflict-compare-actions');
+  actions.replaceChildren();
+  const close = () => {
+    overlay.classList.add('hidden');
+    const model = conflictDiffEditor?.getModel();
+    conflictDiffEditor?.dispose();
+    conflictDiffEditor = null;
+    model?.original?.dispose();
+    model?.modified?.dispose();
+  };
+  const addBtn = (label, fn, primary = false) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    if (primary) b.className = 'primary';
+    b.addEventListener('click', fn);
+    actions.append(b);
+  };
+  if (isActiveAbs(abs) && state.dirty) {
+    addBtn('使用磁盘上的内容', async () => {
+      close();
+      state.dirty = false;
+      state.conflicted = false;
+      await reloadActiveFromDisk({ quiet: true });
+    });
+    addBtn('用这里的内容覆盖磁盘', async () => {
+      close();
+      await overwriteDiskWithLocal(abs, editorValue());
+    }, true);
+  }
+  addBtn('关闭', close);
+  overlay.classList.remove('hidden');
+}
+
+async function overwriteDiskWithLocal(abs, content, { recreate = false } = {}) {
+  try {
+    const doc = await callTool('save_file', {
+      abs,
+      content,
+      expectedVersion: state.version || '0'.repeat(64),
+      force: true,
+    });
+    if (isActiveAbs(abs)) {
+      state.version = doc.version;
+      state.diskStamp = doc.version;
+      state.dirty = editorValue() !== content;
+      state.conflicted = false;
+      state.diskMissing = false;
+      state.imageCache.delete(pathKey(doc.abs));
+      lspController?.onSaved(doc.abs, content);
+      el.save.disabled = !state.dirty;
+      refreshFileStateLabel();
+      setStatus(doc.abs + ' · ' + (recreate ? '已重新创建' : '已覆盖保存'));
+      flushEditorToTabRecord();
+      renderFileTabs();
+      updateExternalChangeBar();
+      await refreshGitForOpenFile().catch(() => {});
+    } else {
+      for (const { rec } of collectOpenTabRecords()) {
+        if (!pathEquals(rec.abs, abs) || !rec.cache) continue;
+        rec.cache.version = doc.version;
+        rec.cache.dirty = (rec.cache.text ?? '') !== content;
+        rec.cache.conflicted = false;
+      }
+      state.tabMissing?.delete(pathKey(abs));
+      renderFileTabs();
+    }
+    return true;
+  } catch (error) {
+    toast(error.message || '保存失败');
+    return false;
+  }
+}
+
+/**
+ * 保存时发现磁盘版本不同（或文件已删除）：不静默覆盖，让用户选择。
+ * 返回 true 表示冲突已处理（已覆盖或已载入磁盘内容）。
+ */
+async function resolveSaveConflict(abs, localText, errorMessage) {
+  if (state.conflictDialogOpen) return false;
+  state.conflictDialogOpen = true;
+  try {
+    let missing = /不存在/.test(errorMessage || '');
+    let diskVersion = '';
+    try {
+      const snap = await callTool('fs_snapshot', { files: [abs] });
+      const info = snap.files?.[0];
+      missing = !info?.exists;
+      diskVersion = info?.version || '';
+    } catch {
+      /* 用错误信息判断 */
+    }
+    if (isActiveAbs(abs)) {
+      state.conflicted = true;
+      state.diskMissing = missing;
+      updateExternalChangeBar();
+    }
+    const name = basename(abs);
+    const choice = await showChoiceDialog(missing
+      ? {
+        title: '无法保存：文件已在磁盘上被删除',
+        message: '「' + name + '」在你编辑期间被删除或移动。可以用这里的内容重新创建它。',
+        actions: [
+          { label: '重新创建文件', value: 'overwrite', primary: true },
+          { label: '取消', value: null },
+        ],
+      }
+      : {
+        title: '无法保存：磁盘上的文件已被修改',
+        message: '「' + name + '」在你编辑期间被其他程序修改。为避免覆盖外部修改，本次没有保存。你可以先比较两边的内容，再决定保留哪一份。',
+        actions: [
+          { label: '比较', value: 'compare', primary: true },
+          { label: '用我的内容覆盖', value: 'overwrite' },
+          { label: '放弃我的修改，载入磁盘内容', value: 'reload' },
+          { label: '取消', value: null },
+        ],
+      });
+    if (choice === 'compare') {
+      await openConflictCompare(abs, localText);
+      return false;
+    }
+    if (choice === 'overwrite') {
+      return await overwriteDiskWithLocal(abs, localText, { recreate: missing });
+    }
+    if (choice === 'reload') {
+      if (isActiveAbs(abs)) {
+        state.dirty = false;
+        state.conflicted = false;
+        await reloadActiveFromDisk({ quiet: true });
+      } else {
+        for (const { rec } of collectOpenTabRecords()) {
+          if (pathEquals(rec.abs, abs)) rec.cache = null;
+        }
+      }
+      return true;
+    }
+    if (isActiveAbs(abs)) {
+      setFileState(name + (missing ? ' · 已在磁盘上删除' : ' · 外部修改冲突'), 'error');
+      setStatus('未保存 · 磁盘上的文件已变化');
+    }
+    void diskVersion;
+    return false;
+  } finally {
+    state.conflictDialogOpen = false;
+  }
+}
+
+function isSaveConflictError(message) {
+  return /外部修改|不存在/.test(message || '');
 }
 
 void boot();

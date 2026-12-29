@@ -4,6 +4,20 @@ Every published version of antigravity-sidebench, newest first. The release
 workflow reads this file, so GitHub releases and both sites stay in sync.
 `npm run changelog` regenerates the site data after an edit.
 
+## 0.2.0 — 2026-12-29
+
+### English
+- **Open more files from the file tree**: `.env` and `.env.*` files such as `.env.development` open as editable text. Files with an extension the panel does not know are opened by content: UTF-8 text opens in the editor and can be edited, while binary or non-UTF-8 files up to 8 MB open in a paginated read-only hex view instead of being greyed out. Known image formats still preview as images, up to 10 MB. `Ctrl+P` and global search still skip unknown extensions, except environment files.
+- **Automatic refresh for external changes**: the panel checks the disk about every 1.5 seconds, and again when it becomes visible or regains focus, so files changed by another program no longer need the Refresh button. If the open file has no unsaved edits, the external change is reloaded and the cursor and scroll position are kept. If it has unsaved edits, your content is kept and a bar above the editor offers Compare and Reload from disk (after confirmation). Other open tabs without unsaved edits show the disk content when you switch back to them, and the file tree follows external additions, deletions and renames while keeping expanded folders and the scroll position.
+- **Clear choices when saving over an external change**: if the file changed on disk while you were editing, Save does not write and a dialog offers Compare, Overwrite with my content, Discard my changes and load the disk content, or Cancel. If the file was deleted on disk, the editor content is kept and you can recreate the file.
+- **Inline Git change markers in the editor**: like VS Code, opening a changed file marks added, modified and deleted lines next to the line numbers — green for added, blue for modified, and a red triangle where lines were deleted. Unstaged changes are compared with the index and staged changes with the last commit, shown in a lighter color. Click a marker to see that hunk’s old and current content inside the file, then use Revert Change to undo just that hunk in the editor; the file becomes unsaved and `Ctrl+Z` undoes the revert. Nothing is written to disk or committed by a revert. Untracked, ignored, conflicted and binary files, and files outside a Git repository, show no markers.
+
+### 中文
+- **文件树可打开更多文件**：`.env`、`.env.development` 等 `.env.*` 环境文件按可编辑的文本打开。面板不认识的后缀改为按内容判断：UTF-8 文本在编辑器中打开并可编辑，8 MB 以内的二进制或非 UTF-8 文件改为只读十六进制分页查看，不再显示为灰色无法打开。已知图片格式仍按图片预览，上限 10 MB。`Ctrl+P` 和全局搜索仍不收录这些未知后缀，环境文件除外。
+- **外部修改自动刷新**：面板大约每 1.5 秒检查一次磁盘，面板重新可见或获得焦点时也会再查一次，其他程序改了文件后不必再点刷新按钮。当前文件没有未保存修改时，外部改动会自动重新载入，并保持光标与滚动位置。有未保存修改时保留你的内容，编辑器上方出现提示条，可「比较」或在确认后「重新加载磁盘内容」。其他已打开且没有未保存修改的标签，切回去时显示磁盘上的新内容；文件树会跟上外部的新增、删除和重命名，并保留展开状态与滚动位置。
+- **保存遇到外部修改时给出明确选择**：如果文件在编辑期间被磁盘上的其他程序修改，保存不会写入，并弹出对话框，可选择「比较」「用我的内容覆盖」「放弃我的修改，载入磁盘内容」或「取消」。如果文件已在磁盘上被删除，编辑器里的内容会保留，可以选择重新创建文件。
+- **编辑器内的 Git 行内改动标记**：与 VS Code 类似，打开有改动的文件时，新增、修改和删除的行会标在行号旁边——绿色为新增，蓝色为修改，红色小三角表示此处删除了若干行。未暂存的改动与暂存区比较，已暂存的改动与上次提交比较，并以较浅的颜色显示。点击标记可在文件内查看这一处的旧内容与当前内容，再用「撤回更改」只撤回这一处；撤回只改编辑器，文件变为未保存，可用 `Ctrl+Z` 撤销，不会写入磁盘或提交。未跟踪、被忽略、有冲突、二进制的文件，以及不在 Git 仓库中的文件，不显示这些标记。
+
 ## 0.1.9 — 2026-12-24
 
 ### English

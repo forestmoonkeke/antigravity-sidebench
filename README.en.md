@@ -17,8 +17,11 @@ English · [简体中文](README.md) · [Website](https://forestmoonkeke.github.
 - **One tree for all projects**: reads `~/.gemini/config/projects/*.json` and groups projects by name; a folder shared by several projects appears under each of them and edits the same files. Folders are read one level at a time as you expand them, so huge folders such as `node_modules` cost nothing until opened. Right-click to create, rename, copy path, reveal in file manager or delete, and drag to move files between folders.
 - **Multiple file tabs**: open several files at once in the top tab bar; a single click in the tree opens a preview tab, double-clicking or editing pins it; tab sessions are remembered per project, and tabs close with `Ctrl+W` or a middle click.
 - **Monaco editor**: syntax highlighting for js/ts/vue/json/html/css/md plus py/java/cpp/php/rs/sql and other common text formats, with keyword completion, find/replace, minimap and font ligatures.
+- **More files open directly**: `.env` and `.env.*` files such as `.env.development` and `.env.local` open as editable text. Other files in the tree with an unknown extension also open, up to 8 MB: UTF-8 text opens for editing, and binary or non-UTF-8 files open in a paginated read-only hex view. Known image formats still preview as images, up to 10 MB. `Ctrl+P` and global search still skip these unknown extensions, except environment files.
 - **Image, SVG and README preview**: png/jpg/gif/webp/bmp/ico/avif images open right in the panel (checkerboard backdrop, click to switch between fit and 1:1); `.svg` and README files render by default with a one-click switch back to source, other Markdown starts in source; relative and remote images inside a README are both shown in place.
-- **Save, diff and Git**: `Ctrl+S` writes through the local MCP server and verifies a content hash first, so an external change never gets silently overwritten; working-tree changes render with diff2html, with per-file history and commit views; each project folder that is a repository has its own status, stage/unstage, commit, pull/push, single-file revert, branches and checkout.
+- **Save, diff and Git**: `Ctrl+S` writes through the local MCP server and verifies a content hash first, so an external change never gets silently overwritten; if the file on disk changed before you save, nothing is written and you can compare, overwrite with your content, discard your changes and load the disk content, or cancel, and a file deleted on disk can be recreated from the editor content; working-tree changes render with diff2html, with per-file history and commit views; each project folder that is a repository has its own status, stage/unstage, commit, pull/push, single-file revert, branches and checkout.
+- **Automatic refresh for external changes**: the panel checks the disk about every 1.5 seconds, and again when you switch back to it. If the open file has no unsaved edits, an external change is reloaded and the cursor and scroll position are kept; if it has unsaved edits, your content is not overwritten and a bar above the editor lets you compare both versions or reload the disk content after confirming. Other open tabs without unsaved edits show the disk content when you switch back to them, and the file tree follows external additions, deletions and renames while keeping expanded folders and the scroll position.
+- **Inline Git change markers**: when you open a changed file, added, modified and deleted lines are marked right beside the line numbers: green for added, blue for modified, and a red triangle where lines were deleted; staged changes use a lighter color. Click a marker to see that hunk’s old and current content inside the file, and use Revert Change to undo just that hunk. A revert only changes the editor, the file becomes unsaved, and `Ctrl+Z` undoes it; nothing is written to disk or committed. Untracked, ignored, conflicted and binary files, and files outside a Git repository, show no markers.
 - **Integrated terminal**: a real PTY running PowerShell 7 (`pwsh`), with multiple tabs and its own theme and font settings, independent of the agent session.
 - **Quick open, search and replace**: `Ctrl+P` jumps to any file in the current project (images included); double-tap `Shift` opens a file-and-code search across the current project or all projects, with case-sensitive (smart case by default), whole-word, regular expression and include/exclude glob options, and single-hit, per-file or replace-all with a confirmation of affected files and hit counts, hash-checked writes and a one-click rollback snapshot.
 - **Outline and language services (LSP)**: a collapsible Outline / Problems drawer sits inside the editor and jumps to any symbol or diagnostic on click; `Ctrl+Shift+O` opens the quick symbol picker. No language server is bundled and `PATH` is never scanned: a server already installed in the project (`node_modules` or a Python virtualenv) is used first, and `SIDEBENCH_LSP_<LANGUAGE>` can override any language. When no server is found, the outline falls back to a built-in single-file parser and the status bar offers a one-click Install button that installs `typescript-language-server` + TypeScript, Pyright or `@vue/language-server` on demand into a dedicated per-user data directory (isolated per language with persisted dependencies, so installing one language never removes another and plugin upgrades or reinstalls never wipe them; Go / Rust use `go install` / `rustup` and store the binary in the same directory). Go-to-definition (`F12` / `Ctrl+Click`, loading imported files automatically even when closed), find references (`Shift+F12`), hover info, document outline and diagnostics work once a server is available; unsaved edits stay in sync with the server.
@@ -41,7 +44,7 @@ Copy the prompt below and send it to the agent in Antigravity (use the copy butt
 
 ```text
 Please install the antigravity-sidebench plugin:
-1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip
+1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip
 2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\.gemini\config\plugins; macOS / Linux: ~/.gemini/config/plugins)
 3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules
 4. If an older version already exists, overwrite it; do not run npm install or build
@@ -52,7 +55,7 @@ Please install the antigravity-sidebench plugin:
 
 The prebuilt package (7.3 MB) already includes the built panel and runtime dependencies — unzip and go, with no `npm install` and no build step. Language servers are not bundled; install one on demand from the panel.
 
-1. Download [antigravity-sidebench-0.1.9-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.1.9/antigravity-sidebench-0.1.9-plugin.zip) and save it to the plugins folder (create it if it does not exist):
+1. Download [antigravity-sidebench-0.2.0-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip) and save it to the plugins folder (create it if it does not exist):
    - Windows: `%USERPROFILE%\.gemini\config\plugins`
    - macOS / Linux: `~/.gemini/config/plugins`
 2. Unzip it into the plugins folder (the archive already contains the `antigravity-sidebench/` folder; if you downloaded it elsewhere, move it into the plugins folder or change the filename in the command to its actual path):
@@ -61,14 +64,14 @@ The prebuilt package (7.3 MB) already includes the built panel and runtime depen
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive antigravity-sidebench-0.1.9-plugin.zip . -Force
+   Expand-Archive antigravity-sidebench-0.2.0-plugin.zip . -Force
    ```
 
    macOS / Linux:
 
    ```bash
    cd ~/.gemini/config/plugins
-   unzip -o -q antigravity-sidebench-0.1.9-plugin.zip
+   unzip -o -q antigravity-sidebench-0.2.0-plugin.zip
    ```
 
 3. Restart Antigravity, open **Customizations → Plugins**, and enable **antigravity-sidebench**.
@@ -121,7 +124,7 @@ Set `SIDEBENCH_DATA_DIR` to use a different directory. `localStorage` is only a 
 ## Security model
 
 - All file access happens in the MCP server and the iframe never touches the filesystem; every path must resolve inside a project folder Antigravity has registered — `..` traversal and paths outside those roots are rejected.
-- The tree lists everything (`node_modules`, `.git`, `dist`, `build`, virtualenvs, binaries and oversized files included); only symlinks are skipped so nothing can point outside the project folder. The editor opens UTF-8 text up to 8 MB and previews images up to 10 MB.
+- The tree lists everything (`node_modules`, `.git`, `dist`, `build`, virtualenvs, binaries and oversized files included); only symlinks are skipped so nothing can point outside the project folder. The editor opens UTF-8 text up to 8 MB (including environment files such as `.env.development`); other binary or non-UTF-8 files within the same limit open as a paginated read-only hex view. Images up to 10 MB can be previewed.
 - Global replace verifies each file's content hash before writing: files modified externally after the search are skipped and reported, and the rollback snapshot checks the hash again before undoing.
 - The `Ctrl+P` and double-tap `Shift` index only covers source, skipping `node_modules`, `.git`, `dist`, `build`, virtualenvs and the like as a whole (the tree still shows them); set `SIDEBENCH_INDEX_ALL=1` before starting the server to index everything.
 - Remote images referenced by a README are fetched by the local MCP server (http/https only, 5 MB per image) and loopback/private addresses are refused; the panel itself never reaches the network.
