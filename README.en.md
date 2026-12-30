@@ -28,6 +28,7 @@ English · [简体中文](README.md) · [Website](https://forestmoonkeke.github.
 - **Remote sync awareness and history**: the panel runs `git fetch` automatically in the background (no separate Fetch button needed). When the upstream branch is ahead, the branch picker shows a `↓n` badge and both the Source Control panel and the History view show a clear notice. Pulling uses one clear action: the fixed Pull button in the Source Control panel (highlighted with `↓n`), or the single Pull button inside the History banner that only appears when new remote commits exist. Pull and Push report explicit results (commits pulled, already up-to-date, or the exact failure reason) and reload clean open files that changed. History supports Local / Remote / All scopes, branch/tag badges and "not pulled" markers.
 - **Project selection**: on the Projects page in Settings, choose which Antigravity projects sidebench shows and uses, or use Select all and Select none. An unchecked project disappears from the project dropdown, file tree, `Ctrl+P`, global search and the terminal folder list, and a language server started for it is stopped to release memory. If a folder is still used by another enabled project, that language server stays running. The choice is stored only in sidebench’s own settings and never changes Antigravity’s project files, and a project can be checked again later. Manage projects… at the bottom of the top-bar project dropdown opens this page directly.
 - **Settings page**: the left side is split into Projects, Appearance, Editor and Terminal, and the right side shows the current section. The Appearance page has a live preview of the interface and code at the top.
+- **Language server settings**: a new Language servers page in Settings lists the TypeScript / JavaScript, Vue, Python, Go and Rust language servers, showing whether each is installed, turned on and running. A language that is not installed can be installed from this page; once installed, its switch turns it off or on. Turning a language server off stops the language server sidebench started for it and its child processes (such as tsserver) to release memory, but does not uninstall it. After it is turned on again, it starts when a file of that language needs it, without reinstalling. The choice is saved in sidebench’s own settings and survives restarts. These controls only affect sidebench’s own language servers; they do not change Antigravity or stop Antigravity’s own language services.
 - **Global sidebar only**: the plugin registers only the global entry, and no longer appears in the sidebar of each project conversation.
 - **Appearance settings**: UI and code fonts, font sizes, density, light/dark theme (follows Antigravity by default), editor and terminal options, each restorable to its default.
 - **Agent-friendly**: `open_editor`, `load_all`, `read_file`, `read_image`, `save_file`, `create_file`, `terminal_*`, `git_*` and `settings_*` tools let the agent do the same work from chat.
@@ -47,7 +48,7 @@ Copy the prompt below and send it to the agent in Antigravity (use the copy butt
 
 ```text
 Please install the antigravity-sidebench plugin:
-1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip
+1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.02/antigravity-sidebench-0.2.02-plugin.zip
 2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\.gemini\config\plugins; macOS / Linux: ~/.gemini/config/plugins)
 3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules
 4. If an older version already exists, overwrite it; do not run npm install or build
@@ -58,7 +59,7 @@ Please install the antigravity-sidebench plugin:
 
 The prebuilt package (7.3 MB) already includes the built panel and runtime dependencies — unzip and go, with no `npm install` and no build step. Language servers are not bundled; install one on demand from the panel.
 
-1. Download [antigravity-sidebench-0.2.01-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip) and save it to the plugins folder (create it if it does not exist):
+1. Download [antigravity-sidebench-0.2.02-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.02/antigravity-sidebench-0.2.02-plugin.zip) and save it to the plugins folder (create it if it does not exist):
    - Windows: `%USERPROFILE%\.gemini\config\plugins`
    - macOS / Linux: `~/.gemini/config/plugins`
 2. Unzip it into the plugins folder (the archive already contains the `antigravity-sidebench/` folder; if you downloaded it elsewhere, move it into the plugins folder or change the filename in the command to its actual path):
@@ -67,14 +68,14 @@ The prebuilt package (7.3 MB) already includes the built panel and runtime depen
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive antigravity-sidebench-0.2.01-plugin.zip . -Force
+   Expand-Archive antigravity-sidebench-0.2.02-plugin.zip . -Force
    ```
 
    macOS / Linux:
 
    ```bash
    cd ~/.gemini/config/plugins
-   unzip -o -q antigravity-sidebench-0.2.01-plugin.zip
+   unzip -o -q antigravity-sidebench-0.2.02-plugin.zip
    ```
 
 3. Restart Antigravity, open **Customizations → Plugins**, and enable **antigravity-sidebench**.

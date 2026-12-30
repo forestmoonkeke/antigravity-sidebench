@@ -3762,6 +3762,174 @@ async function reloadExpandedDirs() {
 
 /* --------------------------------------------------------- project selection */
 
+/* ------------------------------------------------- language server settings */
+
+let languageServerBound = false;
+let languageServerBusy = false;
+let languageServers = [];
+const languageServerInstalling = new Set();
+const languageServerErrors = new Map();
+
+function languageServerStateText(item) {
+  if (languageServerInstalling.has(item.key)) return '正在安装…';
+  if (!item.installed) return item.installable ? '未安装' : '未安装（不支持一键安装）';
+  if (!item.enabled) return '已安装 · 已关闭';
+  if (item.running > 0) return '已安装 · 已开启 · 运行中（' + item.running + '）';
+  return '已安装 · 已开启 · 未运行';
+}
+
+function renderLanguageServerCard() {
+  const host = document.getElementById('languageServerItems');
+  if (!host) return;
+  bindLanguageServerCard();
+  const summary = document.getElementById('languageServerSummary');
+  if (summary) {
+    const installed = languageServers.filter((item) => item.installed).length;
+    const off = languageServers.filter((item) => item.installed && !item.enabled).length;
+    summary.textContent = languageServers.length ? '已安装 ' + installed + ' / ' + languageServers.length + (off ? ' · 已关闭 ' + off : '') : '';
+  }
+  host.replaceChildren();
+  if (!languageServers.length) {
+    const empty = document.createElement('p');
+    empty.className = 'language-server-empty';
+    empty.textContent = '正在读取语言服务器状态…';
+    host.append(empty);
+    return;
+  }
+  for (const item of languageServers) {
+    const installing = languageServerInstalling.has(item.key);
+    const label = item.label || item.key;
+    const row = document.createElement('div');
+    row.className = 'language-server-item' + (item.installed && !item.enabled ? ' is-off' : '');
+    row.dataset.language = item.key;
+
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'language-server-icon';
+    iconWrap.append(iconEl('code'));
+
+    const text = document.createElement('span');
+    text.className = 'language-server-text';
+    const name = document.createElement('span');
+    name.className = 'language-server-name';
+    name.textContent = label;
+    const stateEl = document.createElement('span');
+    const error = languageServerErrors.get(item.key);
+    stateEl.className = 'language-server-state' + (error ? ' is-error' : '');
+    stateEl.textContent = error || languageServerStateText(item);
+    text.append(name, stateEl);
+
+    const actions = document.createElement('span');
+    actions.className = 'language-server-actions';
+    if (!item.installed && item.installable) {
+      const install = document.createElement('button');
+      install.type = 'button';
+      install.className = 'project-select-action is-primary language-server-install';
+      install.dataset.language = item.key;
+      install.disabled = installing || languageServerBusy;
+      install.textContent = installing ? '正在安装…' : '安装';
+      install.title = item.installHint || ('安装 ' + label + ' 语言服务器');
+      actions.append(install);
+    }
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'switch language-server-toggle';
+    toggle.dataset.language = item.key;
+    const on = Boolean(item.installed && item.enabled);
+    toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+    toggle.disabled = !item.installed || installing || languageServerBusy;
+    toggle.title = !item.installed ? '安装后可以关闭或开启' : (item.enabled ? '关闭' : '开启');
+    toggle.setAttribute('aria-label', label + ' 语言服务器：' + toggle.title);
+    actions.append(toggle);
+
+    row.append(iconWrap, text, actions);
+    host.append(row);
+  }
+}
+
+async function refreshLanguageServers() {
+  try {
+    const result = await callTool('lsp_servers_list', {});
+    if (Array.isArray(result?.servers)) languageServers = result.servers;
+  } catch (error) {
+    const host = document.getElementById('languageServerItems');
+    if (host && !languageServers.length) {
+      host.replaceChildren();
+      const empty = document.createElement('p');
+      empty.className = 'language-server-empty';
+      empty.textContent = error?.message || '读取语言服务器状态失败';
+      host.append(empty);
+      return;
+    }
+  }
+  renderLanguageServerCard();
+}
+
+async function installLanguageServerFromSettings(language) {
+  if (languageServerInstalling.has(language)) return;
+  languageServerInstalling.add(language);
+  languageServerErrors.delete(language);
+  renderLanguageServerCard();
+  try {
+    const result = await callTool('lsp_server_install', { language });
+    if (!result?.ok) throw new Error(result?.message || '安装失败');
+    if (Array.isArray(result.servers)) languageServers = result.servers;
+    toast(result.message || '语言服务器安装完成');
+  } catch (error) {
+    languageServerErrors.set(language, error?.message || '安装失败');
+  } finally {
+    languageServerInstalling.delete(language);
+    await refreshLanguageServers();
+  }
+}
+
+async function setLanguageServerEnabled(language, enabled) {
+  if (languageServerBusy) return;
+  languageServerBusy = true;
+  languageServerErrors.delete(language);
+  renderLanguageServerCard();
+  try {
+    const result = await callTool('lsp_server_set_enabled', { language, enabled });
+    if (Array.isArray(result?.servers)) languageServers = result.servers;
+    const label = languageServers.find((item) => item.key === language)?.label || language;
+    toast(enabled ? '已开启 ' + label + ' 语言服务器' : '已关闭 ' + label + ' 语言服务器');
+  } catch (error) {
+    languageServerErrors.set(language, error?.message || '保存失败');
+  } finally {
+    languageServerBusy = false;
+    await refreshLanguageServers();
+  }
+}
+
+function bindLanguageServerCard() {
+  if (languageServerBound) return;
+  const host = document.getElementById('languageServerItems');
+  if (!host) return;
+  languageServerBound = true;
+  host.addEventListener('click', (event) => {
+    const install = event.target.closest('.language-server-install');
+    if (install) {
+      void installLanguageServerFromSettings(install.dataset.language);
+      return;
+    }
+    const toggle = event.target.closest('.language-server-toggle');
+    if (!toggle || toggle.disabled) return;
+    const language = toggle.dataset.language;
+    const item = languageServers.find((entry) => entry.key === language);
+    if (!item || !item.installed) return;
+    void setLanguageServerEnabled(language, !item.enabled);
+  });
+  const nav = document.querySelector('.settings-nav');
+  nav?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-settings-tab="languageServers"]')) void refreshLanguageServers();
+  });
+  nav?.addEventListener('keyup', (event) => {
+    if (document.getElementById('settingsPaneLanguageServers') && !document.getElementById('settingsPaneLanguageServers').hidden) void refreshLanguageServers();
+  });
+  for (const btn of document.querySelectorAll('[data-settings-open]')) {
+    btn.addEventListener('click', () => { void refreshLanguageServers(); });
+  }
+}
+
 let projectSelectionBound = false;
 
 function projectSelectionList() {
@@ -6569,6 +6737,7 @@ async function boot() {
     load: async () => (await callTool('settings_load'))?.settings ?? null,
     save: (settings) => callTool('settings_save', { settings }),
   });
+  bindLanguageServerCard();
   initSettingsPanel({
     onApply: () => {
       refreshMonacoAppearance();

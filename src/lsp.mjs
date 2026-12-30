@@ -7,7 +7,7 @@
  * document outlines fall back to a lightweight single-file parser.
  */
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -506,6 +506,98 @@ function normalizeHover(result) {
   return out;
 }
 
+
+/* ------------------------------------------------ process tree shutdown */
+
+/**
+ * Stop a language server that sidebench started, together with every child it
+ * spawned (tsserver, typingsInstaller, a shell wrapper on Windows...).
+ * Only the given pid and its descendants are touched: processes are located by
+ * parent pid, never by executable name, so Antigravity's own language_server.exe
+ * and its tsserver processes are never affected.
+ */
+function listProcessTable() {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-Command',
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+      ], { encoding: 'utf8', windowsHide: true, timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] });
+      return out.split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number)).filter((pair) => pair.length === 2 && pair.every(Number.isFinite));
+    }
+    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number)).filter((pair) => pair.length === 2 && pair.every(Number.isFinite));
+  } catch {
+    return null;
+  }
+}
+
+function descendantPids(pid, table) {
+  if (!table) return [];
+  const children = new Map();
+  for (const [child, parent] of table) {
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(child);
+  }
+  const out = [];
+  const queue = [pid];
+  const seen = new Set([pid]);
+  while (queue.length) {
+    const current = queue.shift();
+    for (const child of children.get(current) || []) {
+      if (seen.has(child) || child === process.pid) continue;
+      seen.add(child);
+      out.push(child);
+      queue.push(child);
+    }
+  }
+  return out;
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+function killProcessTree(proc) {
+  const pid = proc?.pid;
+  if (!pid) {
+    try { proc?.kill(); } catch { /* ignore */ }
+    return;
+  }
+  // Snapshot descendants before the parent exits, otherwise they are re-parented
+  // and can no longer be traced back to the server sidebench started.
+  const descendants = descendantPids(pid, listProcessTable());
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000, stdio: 'ignore' });
+    } catch {
+      try { proc.kill(); } catch { /* ignore */ }
+    }
+  } else {
+    try { proc.kill('SIGTERM'); } catch { /* ignore */ }
+  }
+  for (const child of descendants.reverse()) {
+    try {
+      if (pidAlive(child)) process.kill(child, process.platform === 'win32' ? 'SIGKILL' : 'SIGTERM');
+    } catch { /* already gone */ }
+  }
+  if (process.platform !== 'win32') {
+    // Give the tree a moment, then force-kill anything still alive.
+    const targets = [pid, ...descendants];
+    const timer = setTimeout(() => {
+      for (const target of targets) {
+        try { if (pidAlive(target)) process.kill(target, 'SIGKILL'); } catch { /* gone */ }
+      }
+    }, 1500);
+    timer.unref?.();
+  }
+}
+
 class LspSession {
   constructor({ key, root, spec }) {
     this.key = key;
@@ -538,6 +630,11 @@ class LspSession {
       windowsHide: true,
     });
     this.proc = child;
+    if (this.closed) {
+      // Disposed (for example the language was turned off) before the process existed.
+      killProcessTree(child);
+      throw new Error('语言服务器已关闭。');
+    }
     child.stdout.on('data', (chunk) => this._onData(chunk));
     child.stderr.on('data', (chunk) => {
       this.stderrTail = `${this.stderrTail}${chunk.toString('utf8')}`.slice(-2000);
@@ -857,12 +954,14 @@ class LspSession {
   dispose() {
     this.closed = true;
     this._failAll(new Error('语言服务器已关闭。'));
-    try {
-      if (this.proc && !this.proc.killed) this.proc.kill();
-    } catch {
-      /* ignore */
-    }
+    const proc = this.proc;
     this.proc = null;
+    if (!proc || proc.exitCode != null || proc.signalCode != null) return;
+    try {
+      killProcessTree(proc);
+    } catch {
+      try { proc.kill(); } catch { /* ignore */ }
+    }
   }
 }
 
@@ -881,9 +980,63 @@ function removeSession(session) {
   if (foundKey) sessions.delete(foundKey);
 }
 
+/** Languages the user turned off in sidebench settings (persisted in settings.json). */
+let disabledLanguages = new Set();
+/** Sessions that are starting but not yet registered. */
+const startingSessions = new Set();
+
+export function setDisabledLanguageServers(keys = []) {
+  disabledLanguages = new Set((keys || []).map((k) => String(k || '').trim().toLowerCase()).filter((k) => LANGUAGE_DEFS[k]));
+  return [...disabledLanguages];
+}
+
+export function isLanguageServerDisabled(key) {
+  return disabledLanguages.has(String(key || '').trim().toLowerCase());
+}
+
+export function languageServerKeys() {
+  return Object.keys(LANGUAGE_DEFS);
+}
+
+/** Stop every running (or starting) sidebench session for one language. */
+export function stopLanguageServersForLanguage(language) {
+  const key = String(language || '').trim().toLowerCase();
+  const stopped = [];
+  for (const [skey, session] of [...sessions.entries()]) {
+    if (session.key !== key) continue;
+    sessions.delete(skey);
+    try { session.dispose(); } catch { /* already gone */ }
+    stopped.push({ key: session.key, root: session.root });
+  }
+  for (const session of [...startingSessions]) {
+    if (session.key !== key) continue;
+    try { session.dispose(); } catch { /* already gone */ }
+  }
+  for (const skey of [...sessionPromises.keys()]) {
+    if (skey.startsWith(`${key}|`)) sessionPromises.delete(skey);
+  }
+  clearLspFailures(key);
+  return stopped;
+}
+
+function disabledResult(key, info, roots) {
+  const installed = Boolean(resolveLanguageCommand(key, roots));
+  return {
+    session: null,
+    installHint: info.installHint,
+    reason: 'disabled',
+    installed,
+    error: installed ? `${info.label} 语言服务器已在设置中关闭` : '',
+  };
+}
+
 async function ensureSession(key, root, roots = []) {
   const info = LANGUAGE_DEFS[key];
   if (!info) return { session: null, installHint: '', reason: 'unsupported' };
+  if (disabledLanguages.has(key)) {
+    stopLanguageServersForLanguage(key);
+    return disabledResult(key, info, roots);
+  }
   const spec = resolveLanguageCommand(key, roots);
   if (!spec) {
     return { session: null, installHint: info.installHint, reason: 'missing' };
@@ -907,11 +1060,20 @@ async function ensureSession(key, root, roots = []) {
   let promise = sessionPromises.get(skey);
   if (!promise) {
     const session = new LspSession({ key, root, spec });
+    startingSessions.add(session);
     promise = (async () => {
-      await session.start();
-      sessions.set(skey, session);
-      failureCache.delete(failKey);
-      return session;
+      try {
+        await session.start();
+        if (session.closed || disabledLanguages.has(key)) {
+          session.dispose();
+          throw new Error('语言服务器已关闭。');
+        }
+        sessions.set(skey, session);
+        failureCache.delete(failKey);
+        return session;
+      } finally {
+        startingSessions.delete(session);
+      }
     })();
     sessionPromises.set(skey, promise);
     promise.finally(() => {
@@ -922,6 +1084,7 @@ async function ensureSession(key, root, roots = []) {
     const session = await promise;
     return { session, spec, installHint: info.installHint };
   } catch (error) {
+    if (disabledLanguages.has(key)) return disabledResult(key, info, roots);
     const message = error?.message || String(error);
     failureCache.set(failKey, { at: Date.now(), error: message });
     return { session: null, spec, installHint: info.installHint, error: message, reason: 'failed' };
@@ -1488,6 +1651,7 @@ export function lspStatus({ roots = [], abs = '' } = {}) {
       source: spec?.source || '',
       installable: isInstallableLanguage(key),
       installHint: def.installHint,
+      enabled: !disabledLanguages.has(key),
     };
   }
   const tsserver = probeTsserver(roots);
@@ -1496,6 +1660,7 @@ export function lspStatus({ roots = [], abs = '' } = {}) {
     root: session.root,
     command: session.spec?.display || '',
     documents: session.docs.size,
+    pid: session.proc?.pid || null,
   }));
   const file = abs ? languageInfo(abs) : null;
   return { languages, tsserverDetected: Boolean(tsserver), tsserver: tsserver || null, sessions: active, file, lspHome: LSP_HOME };
@@ -1519,7 +1684,8 @@ export async function lspSync({
       lsp: false,
       language: info.key,
       installHint: info.installHint,
-      missing: res.reason === 'missing',
+      missing: res.reason === 'missing' || (res.reason === 'disabled' && !res.installed),
+      disabled: res.reason === 'disabled',
       error: res.error || '',
     };
   }
@@ -1590,11 +1756,12 @@ export async function lspDocumentSymbols({
     return {
       language: info.key,
       languageLabel: info.label,
-      installable: info.installable,
+      installable: info.installable && !(res.reason === 'disabled' && res.installed),
       lsp: false,
       source: 'fallback',
       installHint: info.installHint,
-      missing: res.reason === 'missing',
+      missing: res.reason === 'missing' || (res.reason === 'disabled' && !res.installed),
+      disabled: res.reason === 'disabled',
       error: res.error || '',
       symbols: fallbackDocumentSymbols(abs, content),
     };
@@ -1929,10 +2096,11 @@ export async function lspDiagnostics({
       lsp: false,
       language: info.key,
       languageLabel: info.label,
-      installable: info.installable,
+      installable: info.installable && !(res.reason === 'disabled' && res.installed),
       diagnostics: [],
       installHint: info.installHint,
-      missing: res.reason === 'missing',
+      missing: res.reason === 'missing' || (res.reason === 'disabled' && !res.installed),
+      disabled: res.reason === 'disabled',
       error: res.error || '',
     };
   }

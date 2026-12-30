@@ -971,6 +971,7 @@ const SETTINGS_TABS = {
   appearance: { title: '外观', sub: '字体、字号、主题与界面显示' },
   editor: { title: '编辑器', sub: '换行、小地图、缩进与字体连字' },
   terminal: { title: '终端', sub: '终端的主题、字体与字号' },
+  languageServers: { title: '语言服务器', sub: '安装、关闭或开启 sidebench 使用的语言服务器' },
 };
 let activeSettingsTab = 'appearance';
 

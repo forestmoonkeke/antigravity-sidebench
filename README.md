@@ -28,6 +28,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 - **Git 远端同步与历史**：面板自动在后台执行 `git fetch` 检查远端新提交（无需手动操作）。当远端领先时，分支选择器显示 `↓n` 徽标，源代码管理面板与历史页面顶部都会出现「远端有 N 个新提交」的提醒。需要拉取时点击统一入口「拉取」即可（源代码管理操作区固定保留「拉取」按钮；历史页面在检测到远端新提交时于提醒横幅显示唯一「拉取」按钮），拉取结果会明确提示拉取了多少个新提交、是否已是最新或具体失败原因，并自动重载受影响的已打开文件。历史页面支持「本地 / 远端 / 全部」三种视图，标注分支/tag 引用及「远端未拉取」标签。
 - **项目选择**：在设置的「项目」页勾选要在 sidebench 中显示和使用的 Antigravity 项目，也可以用「全选」「全不选」。没勾选的项目不会出现在项目下拉框、文件树、`Ctrl+P`、全局搜索和终端文件夹列表里，为它启动的语言服务会关闭并释放内存；如果某个文件夹仍被另一个已启用的项目使用，对应的语言服务会保留。选择只保存在 sidebench 自己的设置里，不会修改 Antigravity 的项目文件，之后随时可以重新勾选。顶栏项目下拉框底部的「管理项目…」会直接打开这一页。
 - **设置页**：左侧按「项目」「外观」「编辑器」「终端」分区，右侧显示当前分区。外观页顶部有界面和代码的实时预览。
+- **语言服务器设置**：设置里新增「语言服务器」页，列出 TypeScript / JavaScript、Vue、Python、Go、Rust 的语言服务器，显示是否已安装、是否开启以及是否正在运行。未安装的语言可以在这里「安装」；安装后可以用开关「关闭」或「开启」。关闭会停止 sidebench 自己为该语言启动的语言服务器及其子进程（如 tsserver），释放内存，但不会卸载已安装的文件；重新开启后，打开对应语言的文件时会再次启动，不需要重新安装。开关状态保存在 sidebench 自己的设置里，重启后仍然生效。这些操作只影响 sidebench 自己的语言服务器，不会修改 Antigravity，也不会停止 Antigravity 自己的语言服务。
 - **只出现在全局侧栏**：插件只注册全局入口，不再出现在各个项目对话的侧栏里。
 - **外观设置**：界面/代码字体、字号、密度、明暗主题（默认跟随 Antigravity）、编辑器与终端选项，每一项都能单独恢复默认。
 - **对 Agent 友好**：`open_editor`、`load_all`、`read_file`、`read_image`、`save_file`、`create_file`、`terminal_*`、`git_*`、`settings_*` 等工具，让 Agent 在对话里完成同样的操作。
@@ -47,7 +48,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ```text
 请帮我安装 antigravity-sidebench 插件：
-1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip
+1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.02/antigravity-sidebench-0.2.02-plugin.zip
 2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\.gemini\config\plugins；macOS / Linux：~/.gemini/config/plugins）
 3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules
 4. 已有旧版本直接覆盖，不要执行 npm install 或构建
@@ -58,7 +59,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 预构建包（7.3 MB）已包含构建好的面板和运行依赖，解压即用，不需要 `npm install`，也不需要构建。语言服务器未内置，需要时可在面板一键安装。
 
-1. 下载 [antigravity-sidebench-0.2.01-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip) 并保存到插件目录（目录不存在就先创建）：
+1. 下载 [antigravity-sidebench-0.2.02-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.02/antigravity-sidebench-0.2.02-plugin.zip) 并保存到插件目录（目录不存在就先创建）：
    - Windows：`%USERPROFILE%\.gemini\config\plugins`
    - macOS / Linux：`~/.gemini/config/plugins`
 2. 解压到插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层；若下载到了别处，把压缩包移到插件目录，或把命令里的文件名改成实际路径）：
@@ -67,14 +68,14 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive antigravity-sidebench-0.2.01-plugin.zip . -Force
+   Expand-Archive antigravity-sidebench-0.2.02-plugin.zip . -Force
    ```
 
    macOS / Linux：
 
    ```bash
    cd ~/.gemini/config/plugins
-   unzip -o -q antigravity-sidebench-0.2.01-plugin.zip
+   unzip -o -q antigravity-sidebench-0.2.02-plugin.zip
    ```
 
 3. 重启 Antigravity，打开 **Customizations → Plugins**，启用 **antigravity-sidebench**。

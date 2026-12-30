@@ -61,6 +61,10 @@ import {
   pruneLanguageServers,
   lspSync,
   resolveLanguageCommand,
+  isLanguageServerDisabled,
+  languageServerKeys,
+  setDisabledLanguageServers,
+  stopLanguageServersForLanguage,
 } from './lsp.mjs';
 import { installLanguageServer, isInstallableLanguage } from './lsp-install.mjs';
 
@@ -340,6 +344,58 @@ async function describeAllProjects() {
     folders,
     enabled: !disabled.has(String(id)),
   }));
+}
+
+/**
+ * 语言服务器开关：sidebench 自己的 settings.json 里记录用户关闭的语言。
+ * 缺省或为空时全部开启。关闭只停止 sidebench 自己启动的语言服务器进程，不删除已安装文件。
+ */
+function normalizeDisabledLanguageServers(value) {
+  if (!Array.isArray(value)) return [];
+  const known = new Set(languageServerKeys());
+  const out = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const key = item.trim().toLowerCase();
+    if (!known.has(key) || out.includes(key)) continue;
+    out.push(key);
+  }
+  return out;
+}
+
+async function readDisabledLanguageServers() {
+  try {
+    const settings = await readStoredSettings();
+    return normalizeDisabledLanguageServers(settings?.disabledLanguageServers);
+  } catch {
+    return [];
+  }
+}
+
+async function applyDisabledLanguageServersFromDisk() {
+  setDisabledLanguageServers(await readDisabledLanguageServers());
+}
+
+/** Status of every language server sidebench can use, for the settings page. */
+async function describeLanguageServers() {
+  const projects = await loadProjects();
+  const roots = [...new Set(projects.flatMap((p) => p.folders))];
+  const status = lspStatus({ roots, abs: '' });
+  return languageServerKeys().map((key) => {
+    const item = status.languages[key] || {};
+    const running = (status.sessions || []).filter((session) => session.key === key);
+    return {
+      key,
+      label: item.label || key,
+      installed: Boolean(item.available),
+      source: item.source || '',
+      command: item.command || '',
+      installable: Boolean(item.installable),
+      installHint: item.installHint || '',
+      enabled: !isLanguageServerDisabled(key),
+      running: running.length,
+    };
+  });
 }
 
 /** Shut down language servers whose workspace root no enabled project covers. */
@@ -1908,6 +1964,92 @@ server.registerTool('lsp_install_server', {
   }
 });
 
+server.registerTool('lsp_servers_list', {
+  title: '语言服务器列表',
+  description: '列出 sidebench 可用的语言服务器：是否已安装、是否开启、正在运行的数量。',
+  inputSchema: {},
+  _meta: appOnly,
+}, async () => {
+  try {
+    await applyDisabledLanguageServersFromDisk();
+    const servers = await describeLanguageServers();
+    return {
+      content: [{ type: 'text', text: `共 ${servers.length} 个语言服务器。` }],
+      structuredContent: { servers },
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_server_set_enabled', {
+  title: '开启或关闭语言服务器',
+  description: '在 sidebench 设置中开启或关闭某个语言服务器。关闭会停止 sidebench 自己启动的该语言服务器及其子进程，但不删除已安装文件；开启后在需要时再启动。',
+  inputSchema: {
+    language: z.string().min(1).max(40),
+    enabled: z.boolean(),
+  },
+  _meta: appOnly,
+}, async ({ language, enabled }) => {
+  try {
+    const key = String(language || '').trim().toLowerCase();
+    if (!languageServerKeys().includes(key)) throw new Error('未知的语言服务器。');
+    let previous = {};
+    try {
+      previous = (await readStoredSettings()) || {};
+    } catch {
+      previous = {};
+    }
+    const disabled = new Set(normalizeDisabledLanguageServers(previous?.disabledLanguageServers));
+    if (enabled) disabled.delete(key);
+    else disabled.add(key);
+    const nextDisabled = normalizeDisabledLanguageServers([...disabled]);
+    await writeStoredSettings({ ...previous, disabledLanguageServers: nextDisabled, updatedAt: Date.now() });
+    setDisabledLanguageServers(nextDisabled);
+    let stopped = [];
+    if (!enabled) stopped = stopLanguageServersForLanguage(key);
+    else clearLspFailures(key);
+    const servers = await describeLanguageServers();
+    return {
+      content: [{ type: 'text', text: enabled ? '语言服务器已开启。' : '语言服务器已关闭。' }],
+      structuredContent: { ok: true, language: key, enabled: Boolean(enabled), stopped: stopped.length, servers },
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
+server.registerTool('lsp_server_install', {
+  title: '安装语言服务器',
+  description: '从设置页安装某个语言的语言服务器，安装到 sidebench 自己的数据目录。',
+  inputSchema: {
+    language: z.string().min(1).max(40),
+  },
+  _meta: appOnly,
+}, async ({ language }) => {
+  try {
+    const key = String(language || '').trim().toLowerCase();
+    if (!isInstallableLanguage(key)) throw new Error('该语言暂不支持一键安装语言服务器。');
+    const projects = await loadProjects();
+    const roots = [...new Set(projects.flatMap((p) => p.folders))];
+    if (resolveLanguageCommand(key, roots)) {
+      clearLspFailures(key);
+      return {
+        content: [{ type: 'text', text: '语言服务器已可用。' }],
+        structuredContent: { ok: true, alreadyInstalled: true, language: key, message: '语言服务器已可用。', servers: await describeLanguageServers() },
+      };
+    }
+    const result = await installLanguageServer({ language: key });
+    if (result.ok) clearLspFailures(key);
+    return {
+      content: [{ type: 'text', text: result.message || (result.ok ? '安装完成。' : '安装失败。') }],
+      structuredContent: { ...result, servers: await describeLanguageServers() },
+    };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
+  }
+});
+
 server.registerTool('lsp_sync', {
   title: '同步编辑器缓冲区',
   description: '向语言服务器同步打开、编辑、保存与关闭文件的缓冲区内容。',
@@ -3100,7 +3242,22 @@ server.registerTool('settings_save', {
         }
       } catch { /* 旧设置损坏时忽略 */ }
     }
+    if (Object.prototype.hasOwnProperty.call(next, 'disabledLanguageServers')) {
+      next.disabledLanguageServers = normalizeDisabledLanguageServers(next.disabledLanguageServers);
+    } else {
+      // 面板保存外观设置时不带语言服务器开关，保留磁盘上已有的开关。
+      try {
+        const previous = await readStoredSettings();
+        if (Array.isArray(previous?.disabledLanguageServers)) {
+          next.disabledLanguageServers = normalizeDisabledLanguageServers(previous.disabledLanguageServers);
+        }
+      } catch { /* 旧设置损坏时忽略 */ }
+    }
     const file = await writeStoredSettings(next);
+    if (Array.isArray(next.disabledLanguageServers)) {
+      setDisabledLanguageServers(next.disabledLanguageServers);
+      for (const key of next.disabledLanguageServers) stopLanguageServersForLanguage(key);
+    }
     const stopped = await pruneLspForEnabledProjects();
     return {
       content: [{ type: 'text', text: '设置已保存。' }],
@@ -3129,6 +3286,8 @@ server.registerTool('client_diag', {
     return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };
   }
 });
+
+await applyDisabledLanguageServersFromDisk();
 
 const transport = new StdioServerTransport();
 transport.onclose = () => closeAllLspSessions();

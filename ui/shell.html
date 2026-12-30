@@ -4457,6 +4457,45 @@
   .suggest-widget .monaco-list-row .suggest-icon {
     display: none !important;
   }
+
+  /* 语言服务器设置 */
+  .language-server-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 52px;
+    padding: 9px 14px;
+    position: relative;
+  }
+  .language-server-item + .language-server-item::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .language-server-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+    color: var(--fg-soft);
+  }
+  .language-server-icon .ic { width: 15px; height: 15px; }
+  .language-server-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .language-server-name { color: var(--fg); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .language-server-state { color: var(--fg-mute); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .language-server-state.is-error { color: var(--err); white-space: normal; }
+  .language-server-item.is-off .language-server-name { color: var(--fg-soft); }
+  .language-server-actions { flex: none; display: flex; align-items: center; gap: 10px; }
+  .language-server-actions .project-select-action { height: 26px; border-radius: 7px; }
+  .language-server-actions .project-select-action.is-primary { border-color: var(--ring); color: var(--ring); }
+  .language-server-actions .switch:disabled { opacity: .45; cursor: default; }
+  .language-server-empty { margin: 0; padding: 14px; color: var(--fg-mute); }
 </style>
 </head>
 <body>
@@ -4849,6 +4888,7 @@
         <button type="button" class="settings-nav-item" role="tab" id="settingsTabAppearance" data-settings-tab="appearance" aria-selected="true" aria-controls="settingsPaneAppearance" tabindex="0"><span class="settings-nav-icon"><span class="ic-slot" data-icon="layout-grid"></span></span><span class="settings-nav-label">外观</span></button>
         <button type="button" class="settings-nav-item" role="tab" id="settingsTabEditor" data-settings-tab="editor" aria-selected="false" aria-controls="settingsPaneEditor" tabindex="-1"><span class="settings-nav-icon"><span class="ic-slot" data-icon="square-code"></span></span><span class="settings-nav-label">编辑器</span></button>
         <button type="button" class="settings-nav-item" role="tab" id="settingsTabTerminal" data-settings-tab="terminal" aria-selected="false" aria-controls="settingsPaneTerminal" tabindex="-1"><span class="settings-nav-icon"><span class="ic-slot" data-icon="terminal"></span></span><span class="settings-nav-label">终端</span></button>
+        <button type="button" class="settings-nav-item" role="tab" id="settingsTabLanguageServers" data-settings-tab="languageServers" aria-selected="false" aria-controls="settingsPaneLanguageServers" tabindex="-1"><span class="settings-nav-icon"><span class="ic-slot" data-icon="code"></span></span><span class="settings-nav-label">语言服务器</span></button>
       </nav>
 
       <div class="settings-main">
@@ -5053,6 +5093,20 @@
                 <button type="button" class="setting-reset" data-reset="editor.ligatures" title="恢复默认" aria-label="字体连字恢复默认"></button>
               </div>
             </div>
+          </div>
+        </section>
+        </div>
+
+        <div class="settings-pane" role="tabpanel" id="settingsPaneLanguageServers" data-settings-pane="languageServers" aria-labelledby="settingsTabLanguageServers" hidden>
+<section class="settings-card" id="settingsCardLanguageServers" aria-labelledby="settingsCardLanguageServersTitle">
+          <div class="settings-card-head project-select-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="code"></span></span>
+            <h3 id="settingsCardLanguageServersTitle" class="settings-card-title">语言服务器</h3>
+            <span id="languageServerSummary" class="project-select-summary"></span>
+          </div>
+          <div class="settings-card-body">
+            <p class="project-select-desc">管理 sidebench 自己使用的语言服务器。关闭只会停止 sidebench 启动的语言服务器进程并释放内存，不会卸载已安装的文件，之后可以随时重新开启；开启后在打开对应文件时才会启动。这里的操作不会影响 Antigravity 自己的语言服务。</p>
+            <div id="languageServerItems" class="project-select-list language-server-list" role="group" aria-labelledby="settingsCardLanguageServersTitle"></div>
           </div>
         </section>
         </div>
