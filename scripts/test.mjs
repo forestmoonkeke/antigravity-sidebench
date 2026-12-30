@@ -226,10 +226,11 @@ try {
     check(`tool ${removed} removed`, !names.includes(removed));
   }
 
-  check('open_editor has aux_pane entrypoint',
-    tools.find((t) => t.name === 'open_editor')
-      ?._meta?.['com.google.antigravity/ui']
-      ?.entrypoints?.some?.((e) => e.type === 'aux_pane') === true,
+  const openEntrypoints = tools.find((t) => t.name === 'open_editor')
+    ?._meta?.['com.google.antigravity/ui']?.entrypoints ?? [];
+  check('open_editor has global entrypoint only',
+    openEntrypoints.some((e) => e.type === 'global') === true
+    && openEntrypoints.some((e) => e.type === 'aux_pane') === false,
   );
 
   const resourceResult = await client.readResource({ uri: 'ui://antigravity-sidebench/app.html' });
@@ -1631,6 +1632,132 @@ try {
       JSON.stringify(missingGo));
   }
 
+
+  console.log('\nProject selection (disabledProjectIds)');
+  {
+    const settingsPath = path.join(dataDir, 'settings.json');
+    const readSettingsFile = async () => {
+      try {
+        return JSON.parse(await readFile(settingsPath, 'utf8'));
+      } catch {
+        return null;
+      }
+    };
+    const saveSettingsRaw = async (settings) => (await client.callTool({ name: 'settings_save', arguments: { settings } })).structuredContent;
+    const loadAllNow = async () => (await client.callTool({ name: 'load_all', arguments: {} })).structuredContent;
+    const indexFolders = async () => {
+      const out = [];
+      let cursor;
+      do {
+        const page = (await client.callTool({ name: 'index_files', arguments: cursor ? { cursor } : {} })).structuredContent;
+        out.push(...(page.folders ?? []).map((f) => f.folder));
+        cursor = page.next;
+      } while (cursor);
+      return out;
+    };
+    const terminalFolderPaths = async () => ((await client.callTool({ name: 'terminal_folders', arguments: {} })).structuredContent?.folders ?? [])
+      .map((f) => f.folder ?? f.path ?? f.abs);
+    const betaGuide = path.join(projectB, 'docs', 'guide.md');
+    const registryBefore = await readFile(path.join(registry, 'bbbb.json'), 'utf8');
+    const baseSettings = (await readSettingsFile()) ?? { version: 1 };
+
+    // Default: nothing disabled, every discovered project is enabled.
+    const initial = await loadAllNow();
+    check('project selection defaults to all projects enabled',
+      Array.isArray(initial.allProjects) && initial.allProjects.length === initial.groups.length && initial.allProjects.some((p) => p.id === 'aaaa') && initial.allProjects.some((p) => p.id === 'bbbb')
+        && initial.allProjects.every((p) => p.enabled === true),
+      JSON.stringify(initial.allProjects));
+    check('allProjects entries carry id, name and folders',
+      initial.allProjects?.every((p) => typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.folders)));
+
+    // Disable beta. projectA is shared with alpha, so it must stay reachable.
+    await saveSettingsRaw({ ...baseSettings, disabledProjectIds: ['bbbb', 'bbbb', '  ', 42] });
+    const storedDisabled = (await readSettingsFile())?.disabledProjectIds;
+    check('settings_save stores deduplicated string ids only',
+      JSON.stringify(storedDisabled) === JSON.stringify(['bbbb']), JSON.stringify(storedDisabled));
+    const afterDisable = await loadAllNow();
+    check('disabling beta removes it from load_all groups',
+      !afterDisable.groups.some((g) => g.id === 'bbbb') && afterDisable.groups.some((g) => g.id === 'aaaa'),
+      JSON.stringify(afterDisable.groups.map((g) => g.id)));
+    check('load_all still lists beta in allProjects as disabled',
+      afterDisable.allProjects?.length === initial.allProjects.length
+        && afterDisable.allProjects.find((p) => p.id === 'bbbb')?.enabled === false
+        && afterDisable.allProjects.find((p) => p.id === 'aaaa')?.enabled === true,
+      JSON.stringify(afterDisable.allProjects));
+    const idxDisabled = await indexFolders();
+    check('index_files skips a folder only used by the disabled project', !idxDisabled.includes(projectB), JSON.stringify(idxDisabled));
+    check('index_files keeps the shared folder of the enabled project', idxDisabled.includes(projectA));
+    const termDisabled = await terminalFolderPaths();
+    check('terminal_folders skips the disabled project folder', !termDisabled.includes(projectB), JSON.stringify(termDisabled));
+    const betaSearch = await client.callTool({ name: 'search_code', arguments: { projectId: 'bbbb', query: 'widget' } });
+    const betaSearchAll = (await client.callTool({ name: 'search_code', arguments: { scope: 'all', query: 'Beta Widget' } })).structuredContent;
+    check('search_code finds nothing in the disabled project',
+      (betaSearchAll?.results ?? []).every((h) => h.abs !== betaGuide),
+      JSON.stringify(betaSearchAll?.results?.map((h) => h.abs)));
+    const betaRead = await client.callTool({ name: 'read_file', arguments: { abs: betaGuide } });
+    check('read_file blocks files only inside the disabled project', betaRead.isError === true);
+    void betaSearch;
+
+    // Saving appearance settings without the field keeps the selection.
+    await saveSettingsRaw({ ...baseSettings, uiFont: 'consolas' });
+    const keptDisabled = (await readSettingsFile());
+    check('settings_save without disabledProjectIds preserves the stored selection',
+      JSON.stringify(keptDisabled?.disabledProjectIds) === JSON.stringify(['bbbb']) && keptDisabled?.uiFont === 'consolas',
+      JSON.stringify(keptDisabled));
+    check('selection still applied after an appearance-only save', !(await loadAllNow()).groups.some((g) => g.id === 'bbbb'));
+
+    // Re-enable beta.
+    await saveSettingsRaw({ ...keptDisabled, disabledProjectIds: [] });
+    const afterEnable = await loadAllNow();
+    check('re-enabling restores the project in load_all',
+      afterEnable.groups.length === initial.groups.length && afterEnable.groups.some((g) => g.id === 'bbbb'));
+    check('re-enabling restores index_files and terminal_folders',
+      (await indexFolders()).includes(projectB) && (await terminalFolderPaths()).includes(projectB));
+    const betaReadBack = await client.callTool({ name: 'read_file', arguments: { abs: betaGuide } });
+    check('read_file works again after re-enabling', betaReadBack.isError !== true);
+
+    // Disable every project: nothing loads, but allProjects still lists them.
+    await saveSettingsRaw({ ...keptDisabled, disabledProjectIds: ['aaaa', 'bbbb'] });
+    const noneEnabled = await loadAllNow();
+    check('disabling all projects yields no groups but keeps allProjects',
+      !noneEnabled.groups.some((g) => g.id === 'aaaa' || g.id === 'bbbb') && noneEnabled.allProjects?.length === initial.allProjects.length
+        && noneEnabled.allProjects.filter((p) => p.id === 'aaaa' || p.id === 'bbbb').every((p) => p.enabled === false),
+      JSON.stringify(noneEnabled));
+    await saveSettingsRaw({ ...keptDisabled, disabledProjectIds: [] });
+    check('selecting all again restores both projects', (await loadAllNow()).groups.length === initial.groups.length);
+
+    check('Antigravity project files are never modified',
+      (await readFile(path.join(registry, 'bbbb.json'), 'utf8')) === registryBefore);
+
+    // LSP cleanup: a language server for a disabled project is shut down,
+    // while a server whose root is still covered by an enabled project stays.
+    const betaTs = path.join(projectB, 'beta-lsp.ts');
+    await writeFile(betaTs, 'export const betaValue = 1;\n', 'utf8');
+    const lspSessions = async () => (await client.callTool({ name: 'lsp_status', arguments: {} })).structuredContent?.sessions ?? [];
+    const openLsp = async (abs) => (await client.callTool({ name: 'lsp_sync', arguments: { abs, action: 'open' } })).structuredContent;
+    await openLsp(betaTs);
+    await openLsp(path.join(projectA, 'src', 'lsp-sample.ts'));
+    const before = await lspSessions();
+    const hasRoot = (list, root) => list.some((x) => path.resolve(x.root) === path.resolve(root));
+    check('language servers started for beta and alpha roots',
+      hasRoot(before, projectB) && hasRoot(before, projectA), JSON.stringify(before));
+
+    // Disable alpha only: projectA is still registered by beta, so its server stays.
+    await saveSettingsRaw({ ...keptDisabled, disabledProjectIds: ['aaaa'] });
+    const sharedKept = await lspSessions();
+    check('server for a folder shared with an enabled project stays alive', hasRoot(sharedKept, projectA), JSON.stringify(sharedKept));
+
+    await saveSettingsRaw({ ...keptDisabled, disabledProjectIds: ['bbbb'] });
+    const afterBetaOff = await lspSessions();
+    check('disabling beta shuts down its language server', !hasRoot(afterBetaOff, projectB), JSON.stringify(afterBetaOff));
+    check('language server of the still enabled shared folder keeps running', hasRoot(afterBetaOff, projectA), JSON.stringify(afterBetaOff));
+
+    await saveSettingsRaw({ ...keptDisabled, disabledProjectIds: ['aaaa', 'bbbb'] });
+    const afterAllOff = await lspSessions();
+    check('disabling every project shuts down remaining language servers', afterAllOff.length === 0, JSON.stringify(afterAllOff));
+
+    await saveSettingsRaw({ ...keptDisabled, disabledProjectIds: Array.isArray(baseSettings.disabledProjectIds) ? baseSettings.disabledProjectIds : [] });
+  }
 
 } finally {
   await client.close();

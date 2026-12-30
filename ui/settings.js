@@ -56,6 +56,7 @@ export const DEFAULTS = {
     fontFace: 'google-sans-code',
     fontSize: null, // null = follow Windows Terminal
   },
+  disabledProjectIds: [], // 项目选择：在 sidebench 中取消勾选的 Antigravity 项目 ID
 };
 
 const LIMITS = {
@@ -224,7 +225,22 @@ function normalize(raw) {
   base.terminal.fontMode = term.fontMode === 'custom' ? 'custom' : 'windows-terminal';
   if (term.fontFace in MONO_FONTS && term.fontFace !== 'follow-host') base.terminal.fontFace = term.fontFace;
   base.terminal.fontSize = term.fontSize == null ? null : clamp(term.fontSize, LIMITS.terminalFontSize);
+  base.disabledProjectIds = normalizeDisabledProjectIds(raw.disabledProjectIds);
   return base;
+}
+
+export function normalizeDisabledProjectIds(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const id = String(item).trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
 }
 
 export function getSettings() {
@@ -244,7 +260,10 @@ export function loadSettings() {
 }
 
 export function saveSettings(next) {
+  // 外观设置的草稿是打开设置时的快照；项目选择是即时保存的，不能被旧草稿覆盖。
+  const liveDisabled = state ? normalizeDisabledProjectIds(state.disabledProjectIds) : null;
   state = normalize(next);
+  if (liveDisabled) state.disabledProjectIds = liveDisabled;
   state.updatedAt = Date.now();
   writeLocal(state);
   return state;
@@ -295,6 +314,19 @@ export async function persistSettings(value = getSettings()) {
   } catch {
     return false;
   }
+}
+
+/** 项目选择即时保存：更新内存与本地缓存，返回新的设置对象。 */
+export function setDisabledProjectIds(ids) {
+  const s = getSettings();
+  s.disabledProjectIds = normalizeDisabledProjectIds(ids);
+  s.updatedAt = Date.now();
+  writeLocal(s);
+  return s;
+}
+
+export function getDisabledProjectIds() {
+  return [...normalizeDisabledProjectIds(getSettings().disabledProjectIds)];
 }
 
 /* ------------------------------------------------------------------ sizing */
@@ -792,6 +824,7 @@ function cacheEls() {
   els.ligatures = byId('setLigatures');
   els.previewText = byId('settingsPreviewText');
   els.previewCode = byId('settingsPreviewCode');
+  els.body = els.overlay?.querySelector('.settings-body') || null;
   els.apply = byId('settingsApply');
   els.cancel = byId('settingsCancel');
   els.close = byId('settingsClose');
@@ -871,6 +904,27 @@ function bindControls() {
     });
   }
 
+  const tablist = els.overlay.querySelector('.settings-nav');
+  tablist?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-settings-tab]');
+    if (!btn) return;
+    setSettingsTab(btn.dataset.settingsTab);
+  });
+  tablist?.addEventListener('keydown', (event) => {
+    const keys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    const tabs = [...tablist.querySelectorAll('[data-settings-tab]')];
+    const index = tabs.findIndex((t) => t.dataset.settingsTab === activeSettingsTab);
+    if (index < 0) return;
+    event.preventDefault();
+    let next = index;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    setSettingsTab(tabs[next].dataset.settingsTab, { focusTab: true });
+  });
+
   els.apply?.addEventListener('click', async () => {
     if (els.apply.disabled || !draftHasChanges()) return;
     closeAllCustomSelects();
@@ -912,16 +966,53 @@ function draftHasChanges() {
   return draft ? !settingsEqual(draft, getSettings()) : false;
 }
 
-export function openSettings() {
+const SETTINGS_TABS = {
+  projects: { title: '项目', sub: '选择要在 sidebench 中显示和使用的 Antigravity 项目' },
+  appearance: { title: '外观', sub: '字体、字号、主题与界面显示' },
+  editor: { title: '编辑器', sub: '换行、小地图、缩进与字体连字' },
+  terminal: { title: '终端', sub: '终端的主题、字体与字号' },
+};
+let activeSettingsTab = 'appearance';
+
+/** 切换设置分类。只改变显示，不影响任何设置值。 */
+export function setSettingsTab(tab, { focusTab = false } = {}) {
+  const key = Object.hasOwn(SETTINGS_TABS, tab) ? tab : 'appearance';
+  activeSettingsTab = key;
+  if (!els.overlay) return;
+  closeAllCustomSelects();
+  const dialog = els.overlay.querySelector('.settings-dialog');
+  if (dialog) dialog.dataset.settingsActive = key;
+  for (const btn of els.overlay.querySelectorAll('[data-settings-tab]')) {
+    const on = btn.dataset.settingsTab === key;
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+    if (on && focusTab) btn.focus();
+  }
+  for (const pane of els.overlay.querySelectorAll('[data-settings-pane]')) {
+    pane.hidden = pane.dataset.settingsPane !== key;
+  }
+  const title = document.getElementById('settingsTitle');
+  const sub = document.getElementById('settingsSub');
+  if (title) title.textContent = SETTINGS_TABS[key].title;
+  if (sub) sub.textContent = SETTINGS_TABS[key].sub;
+  if (els.body) els.body.scrollTop = 0;
+  // 隐藏面板里的分段控件量不到尺寸，显示后再重新计算滑块位置。
+  requestAnimationFrame(updateAllSegThumbs);
+}
+
+export function openSettings(options = {}) {
   if (!els.overlay) return;
   lastPreviewKey = '';
   draft = clone(getSettings());
   openFlag = true;
   syncControls();
+  const tab = options && typeof options === 'object' && options.tab ? options.tab : 'appearance';
+  setSettingsTab(tab);
   els.overlay.classList.remove('hidden');
   requestAnimationFrame(() => {
     updateAllSegThumbs();
-    selects.uiFont?.trigger?.focus();
+    if (activeSettingsTab === 'appearance') selects.uiFont?.trigger?.focus();
+    else els.overlay.querySelector(`[data-settings-tab="${activeSettingsTab}"]`)?.focus();
   });
 }
 

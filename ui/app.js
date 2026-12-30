@@ -22,8 +22,11 @@ import {
   applyAppearance,
   bindSettingsStorage,
   getSettings,
+  getDisabledProjectIds,
   hydrateSettings,
   initSettingsPanel,
+  persistSettings,
+  setDisabledProjectIds,
   noteHostTheme,
   openSettings,
 } from './settings.js';
@@ -283,6 +286,9 @@ const state = {
   codeTimer: null,
   /** projectId → { tabs: TabRecord[], activeAbs } */
   tabSessions: new Map(),
+  /** 所有发现的 Antigravity 项目（含已停用），来自 load_all 的 allProjects。 */
+  allProjects: [],
+  projectSelectionBusy: false,
   tabPersistTimer: null,
   treeDragAbs: '',
   treeMenuAbs: '',
@@ -2567,9 +2573,8 @@ function renderProjectOptions() {
     const empty = document.createElement('div');
     empty.className = 'custom-select-option is-empty';
     empty.setAttribute('role', 'option');
-    empty.textContent = '无项目';
+    empty.textContent = hasDisabledProjectsOnly() ? '未选择项目' : '无项目';
     list.append(empty);
-    return;
   }
   for (const g of state.groups) {
     const count = projectDirtyCount(g);
@@ -2591,7 +2596,43 @@ function renderProjectOptions() {
     row.append(name, num, iconEl('check', 'custom-select-check'));
     list.append(row);
   }
+  appendProjectManageEntry(list);
   if (wasOpen) el.projectSelectWrap.classList.add('open');
+}
+
+/** Antigravity 里有项目，但都被用户取消勾选了。 */
+function hasDisabledProjectsOnly() {
+  return !state.groups.length && state.allProjects.length > 0;
+}
+
+function appendProjectManageEntry(list) {
+  const divider = document.createElement('div');
+  divider.className = 'project-manage-divider';
+  divider.setAttribute('role', 'separator');
+  const manage = document.createElement('button');
+  manage.type = 'button';
+  manage.className = 'custom-select-option project-manage-option';
+  manage.dataset.projectManage = '1';
+  manage.append(iconEl('settings', 'ic-sm'));
+  const label = document.createElement('span');
+  label.className = 'custom-select-option-label';
+  label.textContent = '管理项目…';
+  manage.append(label);
+  list.append(divider, manage);
+}
+
+function openProjectSelectionSettings() {
+  setProjectSelectOpen(false);
+  openSettings({ tab: 'projects' });
+  renderProjectSelectionCard();
+  requestAnimationFrame(() => {
+    const card = document.getElementById('settingsCardProjectsSection');
+    if (!card) return;
+    card.scrollIntoView({ block: 'start' });
+    card.classList.remove('is-target');
+    void card.offsetWidth;
+    card.classList.add('is-target');
+  });
 }
 
 function setProjectSelectOpen(open) {
@@ -2603,11 +2644,12 @@ function populateProjectSelect() {
   const btn = el.projectSelectBtn;
   if (!state.groups.length) {
     state.selectedProjectId = '';
-    el.projectSelectLabel.textContent = '无项目';
+    el.projectSelectLabel.textContent = hasDisabledProjectsOnly() ? '未选择项目' : '无项目';
     setCountText(el.projectSelectCount, 0);
-    el.projectSelectList.replaceChildren();
     setProjectSelectOpen(false);
-    btn.disabled = true;
+    // 项目都被取消勾选时，下拉框仍可打开，从底部「管理项目…」重新勾选。
+    btn.disabled = !hasDisabledProjectsOnly();
+    renderProjectOptions();
     return;
   }
   btn.disabled = false;
@@ -3011,6 +3053,21 @@ function renderTree() {
   el.tree.replaceChildren();
 
   if (!state.groups.length) {
+    if (hasDisabledProjectsOnly()) {
+      const box = document.createElement('div');
+      box.className = 'tree-empty-state';
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = '当前未启用任何项目。请在设置中勾选需要显示的项目。';
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'tree-empty-action';
+      action.textContent = '选择显示的项目…';
+      action.addEventListener('click', () => openProjectSelectionSettings());
+      box.append(hint, action);
+      el.tree.append(box);
+      return;
+    }
     const hint = document.createElement('div');
     hint.className = 'hint';
     hint.textContent = '没有找到 Antigravity 项目。请先在 Antigravity 中创建项目。';
@@ -3702,6 +3759,201 @@ async function reloadExpandedDirs() {
   for (const abs of dirs) await ensureDirLoaded(abs);
 }
 
+
+/* --------------------------------------------------------- project selection */
+
+let projectSelectionBound = false;
+
+function projectSelectionList() {
+  if (state.allProjects.length) return state.allProjects;
+  return state.groups.map((g) => ({ id: g.id, name: g.name, folders: g.folders.map((f) => f.folder), enabled: true }));
+}
+
+function renderProjectSelectionCard() {
+  const host = document.getElementById('projectSelectItems');
+  if (!host) return;
+  bindProjectSelectionCard();
+  const projects = projectSelectionList();
+  const enabledCount = projects.filter((p) => p.enabled !== false).length;
+  const summary = document.getElementById('projectSelectSummary');
+  if (summary) summary.textContent = `已选 ${enabledCount} / ${projects.length} 个项目`;
+  const allBtn = document.getElementById('projectSelectAllBtn');
+  const noneBtn = document.getElementById('projectSelectNoneBtn');
+  if (allBtn) allBtn.disabled = !projects.length || enabledCount === projects.length || state.projectSelectionBusy;
+  if (noneBtn) noneBtn.disabled = !projects.length || enabledCount === 0 || state.projectSelectionBusy;
+
+  host.replaceChildren();
+  if (!projects.length) {
+    const empty = document.createElement('p');
+    empty.className = 'project-select-empty';
+    empty.textContent = '没有找到 Antigravity 项目。请先在 Antigravity 中创建项目。';
+    host.append(empty);
+    return;
+  }
+  for (const project of projects) {
+    const on = project.enabled !== false;
+    const row = document.createElement('label');
+    row.className = `project-select-item${on ? ' is-on' : ''}${state.projectSelectionBusy ? ' is-busy' : ''}`;
+    row.dataset.projectId = project.id;
+
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'project-select-check';
+    check.checked = on;
+    check.disabled = state.projectSelectionBusy;
+    check.dataset.projectId = project.id;
+
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'project-select-icon';
+    iconWrap.append(iconEl('folder'));
+
+    const text = document.createElement('span');
+    text.className = 'project-select-text';
+    const name = document.createElement('span');
+    name.className = 'project-select-name';
+    name.textContent = project.name || project.id;
+    const folders = Array.isArray(project.folders) ? project.folders.map((f) => (typeof f === 'string' ? f : f?.folder)).filter(Boolean) : [];
+    const pathEl = document.createElement('span');
+    pathEl.className = 'project-select-path';
+    const inner = document.createElement('span');
+    inner.textContent = folders.join('  ·  ');
+    pathEl.append(inner);
+    row.title = [project.name || project.id, ...folders].join('\n');
+    text.append(name, pathEl);
+
+    const stateEl = document.createElement('span');
+    stateEl.className = 'project-select-state';
+    stateEl.textContent = on ? '' : '已停用';
+
+    row.append(check, iconWrap, text, stateEl);
+    host.append(row);
+  }
+}
+
+function bindProjectSelectionCard() {
+  if (projectSelectionBound) return;
+  const host = document.getElementById('projectSelectItems');
+  if (!host) return;
+  projectSelectionBound = true;
+  host.addEventListener('change', (event) => {
+    const input = event.target.closest('input.project-select-check');
+    if (!input?.dataset.projectId) return;
+    const id = input.dataset.projectId;
+    const enabled = new Set(projectSelectionList().filter((p) => p.enabled !== false).map((p) => String(p.id)));
+    if (input.checked) enabled.add(String(id));
+    else enabled.delete(String(id));
+    void applyProjectSelection(enabled);
+  });
+  document.getElementById('projectSelectAllBtn')?.addEventListener('click', () => {
+    void applyProjectSelection(new Set(projectSelectionList().map((p) => String(p.id))));
+  });
+  document.getElementById('projectSelectNoneBtn')?.addEventListener('click', () => {
+    void applyProjectSelection(new Set());
+  });
+}
+
+/** 某个项目会话里是否有未保存的修改（含当前编辑器）。 */
+function projectSessionHasDirtyTabs(projectId) {
+  const sess = state.tabSessions.get(projectId);
+  if (!sess) return false;
+  if (projectId === state.selectedProjectId && state.openAbs && state.dirty) return true;
+  return sess.tabs.some((t) => t.cache?.dirty);
+}
+
+/**
+ * 保存新的项目选择并立即刷新。enabledIds 是希望启用的项目 ID 集合。
+ * 停用的项目若有未保存修改，先询问；取消则保持原选择，不丢内容。
+ */
+async function applyProjectSelection(enabledIds) {
+  if (state.projectSelectionBusy) {
+    renderProjectSelectionCard();
+    return;
+  }
+  const projects = projectSelectionList();
+  const known = new Set(projects.map((p) => String(p.id)));
+  const previousDisabled = getDisabledProjectIds();
+  // 已不存在的项目 ID 继续保留，项目以后回来时仍按之前的选择处理。
+  const nextDisabled = [
+    ...previousDisabled.filter((id) => !known.has(String(id))),
+    ...projects.map((p) => String(p.id)).filter((id) => !enabledIds.has(id)),
+  ];
+  const prevKey = [...previousDisabled].map(String).sort().join('\u0000');
+  const nextKey = [...new Set(nextDisabled)].sort().join('\u0000');
+  if (prevKey === nextKey) {
+    renderProjectSelectionCard();
+    return;
+  }
+
+  const newlyDisabled = projects
+    .filter((p) => p.enabled !== false && !enabledIds.has(String(p.id)))
+    .map((p) => String(p.id));
+  flushEditorToTabRecord();
+  const dirtyDisabled = newlyDisabled.filter((id) => projectSessionHasDirtyTabs(id));
+  if (dirtyDisabled.length) {
+    const labels = dirtyDisabled
+      .map((id) => projects.find((p) => String(p.id) === id)?.name || id)
+      .join('、');
+    const ok = await confirmDiscardUnsaved(`项目 ${labels}`);
+    if (!ok) {
+      renderProjectSelectionCard();
+      return;
+    }
+  }
+
+  state.projectSelectionBusy = true;
+  renderProjectSelectionCard();
+  const previousSelected = state.selectedProjectId;
+  try {
+    const saved = setDisabledProjectIds(nextDisabled);
+    const persisted = await persistSettings(saved);
+    if (!persisted) toast('项目选择已生效，但未能保存到磁盘');
+    await loadAll(true);
+
+    const selectedStillEnabled = previousSelected && state.groups.some((g) => g.id === previousSelected);
+    if (previousSelected && !selectedStillEnabled) {
+      // 当前项目被停用：丢掉它未保存的缓存（用户已确认），切到剩余的第一个项目。
+      if (dirtyDisabled.includes(previousSelected)) {
+        const sess = state.tabSessions.get(previousSelected);
+        if (sess) for (const t of sess.tabs) if (t.cache) t.cache.dirty = false;
+      }
+      state.dirty = false;
+      el.save.disabled = true;
+      closeEditorPane();
+      resetCodeSearch();
+      if (state.groups.length) {
+        state.selectedProjectId = '';
+        const nextId = pickDefaultProjectId(state.groups);
+        state.selectedProjectId = nextId;
+        try {
+          localStorage.setItem(STORAGE_PROJECT, nextId);
+        } catch {
+          /* iframe storage */
+        }
+        populateProjectSelect();
+        renderTree();
+        await restoreProjectTabsIfAny();
+      } else {
+        renderFileTabs();
+      }
+      renderStatus();
+    } else if (!previousSelected && state.groups.length) {
+      await restoreProjectTabsIfAny();
+    } else if (!state.groups.length) {
+      closeEditorPane();
+      renderFileTabs();
+    }
+    // 其他被停用项目的标签保留在各自会话里，重新勾选后原样恢复。
+    schedulePersistTabSessions();
+  } catch (error) {
+    toast(error?.message || '保存项目选择失败');
+  } finally {
+    state.projectSelectionBusy = false;
+    renderProjectSelectionCard();
+    populateProjectSelect();
+    renderTree();
+  }
+}
+
 /* ------------------------------------------------------------------ loading */
 
 async function loadAll(quiet = false) {
@@ -3709,6 +3961,10 @@ async function loadAll(quiet = false) {
   try {
     const data = await callTool('load_all');
     state.groups = data.groups ?? [];
+    state.allProjects = Array.isArray(data.allProjects)
+      ? data.allProjects
+      : state.groups.map((g) => ({ id: g.id, name: g.name, folders: g.folders.map((f) => f.folder), enabled: true }));
+    renderProjectSelectionCard();
     // 目录缓存随刷新重置；根目录直接用 load_all 的结果。
     state.dirCache = new Map();
     state.dirLoading = new Set();
@@ -5889,6 +6145,10 @@ el.projectSelectBtn.addEventListener('click', () => {
 
 el.projectSelectList.addEventListener('click', (event) => {
   const row = event.target.closest('.custom-select-option');
+  if (row?.dataset.projectManage) {
+    openProjectSelectionSettings();
+    return;
+  }
   if (!row?.dataset.projectId) return;
   void onProjectSelectChange(row.dataset.projectId);
 });

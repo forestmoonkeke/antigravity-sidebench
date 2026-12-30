@@ -58,6 +58,7 @@ import {
   lspHover,
   lspReferences,
   lspStatus,
+  pruneLanguageServers,
   lspSync,
   resolveLanguageCommand,
 } from './lsp.mjs';
@@ -243,8 +244,9 @@ function projectsDir() {
 /**
  * Returns every Antigravity project with its folder list.
  * Projects are sorted by name; each project lists all its registered folders.
+ * Antigravity's project files are only read, never modified.
  */
-async function loadProjects() {
+async function loadAllProjects() {
   const dir = projectsDir();
   if (!dir) return [];
 
@@ -287,6 +289,67 @@ async function loadProjects() {
 
   projects.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
   return projects;
+}
+
+/**
+ * 项目选择：sidebench 自己的 settings.json 里记录用户取消勾选的项目 ID。
+ * 缺省或为空时全部启用（兼容旧用户）。取消勾选的项目仍会被发现，随时可以重新勾选。
+ */
+function normalizeDisabledProjectIds(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const id = String(item).trim();
+    if (!id || id.length > 500 || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+async function readDisabledProjectIds() {
+  try {
+    const settings = await readStoredSettings();
+    return normalizeDisabledProjectIds(settings?.disabledProjectIds);
+  } catch {
+    // 设置文件损坏时按全部启用处理，不影响项目加载。
+    return [];
+  }
+}
+
+/**
+ * Projects enabled in sidebench: every discovered Antigravity project except
+ * the ones the user unchecked in the project selection settings.
+ */
+async function loadProjects() {
+  const projects = await loadAllProjects();
+  const disabled = new Set(await readDisabledProjectIds());
+  if (!disabled.size) return projects;
+  return projects.filter((project) => !disabled.has(String(project.id)));
+}
+
+/** Every discovered project with its enabled flag, for the project selection UI. */
+async function describeAllProjects() {
+  const projects = await loadAllProjects();
+  const disabled = new Set(await readDisabledProjectIds());
+  return projects.map(({ id, name, folders }) => ({
+    id,
+    name,
+    folders,
+    enabled: !disabled.has(String(id)),
+  }));
+}
+
+/** Shut down language servers whose workspace root no enabled project covers. */
+async function pruneLspForEnabledProjects() {
+  try {
+    const projects = await loadProjects();
+    return pruneLanguageServers([...new Set(projects.flatMap((p) => p.folders))]);
+  } catch {
+    return [];
+  }
 }
 
 /* ----------------------------------------------------------------- file tree */
@@ -1179,7 +1242,6 @@ const paneMeta = {
   ui: { resourceUri: UI_URI },
   'com.google.antigravity/ui': {
     entrypoints: [
-      { type: 'aux_pane', title: 'antigravity-sidebench' },
       { type: 'global', title: 'antigravity-sidebench' },
     ],
   },
@@ -1190,7 +1252,7 @@ const appOnly = { ui: { visibility: ['app'] } };
 /** Open the editor and load all projects. */
 server.registerTool('open_editor', {
   title: '打开 antigravity-sidebench',
-  description: '在 Antigravity 右侧边栏打开 antigravity-sidebench：项目文件、Git 与终端。',
+  description: '在 Antigravity 全局侧栏打开 antigravity-sidebench：项目文件、Git 与终端。',
   inputSchema: {},
   _meta: paneMeta,
 }, async () => {
@@ -1215,7 +1277,10 @@ server.registerTool('load_all', {
 }, async () => {
   try {
     const projects = await loadProjects();
+    const allProjects = await describeAllProjects();
     const allowedRoots = projects.flatMap((p) => p.folders);
+    // 兜底：已停用项目遗留的语言服务器在这里也一并关掉。
+    pruneLanguageServers([...new Set(allowedRoots)]);
     const gitCache = new Map();
     const groups = await Promise.all(
       projects.map(async (project) => {
@@ -1236,7 +1301,7 @@ server.registerTool('load_all', {
     );
     return {
       content: [{ type: 'text', text: '项目文件已加载。' }],
-      structuredContent: { groups },
+      structuredContent: { groups, allProjects },
     };
   } catch (error) {
     return {
@@ -3023,10 +3088,23 @@ server.registerTool('settings_save', {
   _meta: appOnly,
 }, async ({ settings }) => {
   try {
-    const file = await writeStoredSettings(settings);
+    const next = { ...settings };
+    if (Object.prototype.hasOwnProperty.call(next, 'disabledProjectIds')) {
+      next.disabledProjectIds = normalizeDisabledProjectIds(next.disabledProjectIds);
+    } else {
+      // 旧版本面板保存外观设置时不带项目选择，保留磁盘上已有的选择。
+      try {
+        const previous = await readStoredSettings();
+        if (Array.isArray(previous?.disabledProjectIds)) {
+          next.disabledProjectIds = normalizeDisabledProjectIds(previous.disabledProjectIds);
+        }
+      } catch { /* 旧设置损坏时忽略 */ }
+    }
+    const file = await writeStoredSettings(next);
+    const stopped = await pruneLspForEnabledProjects();
     return {
       content: [{ type: 'text', text: '设置已保存。' }],
-      structuredContent: { ok: true, path: file },
+      structuredContent: { ok: true, path: file, stoppedLanguageServers: stopped.length },
     };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error?.message || String(error) }] };

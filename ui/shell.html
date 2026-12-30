@@ -2159,6 +2159,8 @@
     background: var(--color-scrim);
   }
   .choice-overlay { z-index: 350; }
+  /* 设置弹窗（z-index 280）里停用有未保存修改的项目时，确认框要显示在设置之上。 */
+  #overlay.overlay { z-index: 360; }
   .dialog {
     width: min(100%, 360px);
     padding: var(--space-md);
@@ -2409,6 +2411,188 @@
   .setting-reset:active:not(:disabled) { transform: scale(.9) rotate(-18deg); }
   .setting-reset[disabled] { opacity: .2; cursor: default; }
   .setting-reset .ic { width: 13px; height: 13px; }
+
+
+  /* 项目选择 */
+  .project-select-head { flex-wrap: wrap; row-gap: 6px; }
+  .project-select-summary {
+    flex: none;
+    margin-left: 2px;
+    padding: 1px 8px;
+    border: 1px solid var(--line-soft);
+    border-radius: 999px;
+    background: var(--bg-sunken);
+    color: var(--fg-soft);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  .project-select-actions {
+    flex: none;
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .project-select-action {
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--fg-soft);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+  }
+  .project-select-action:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: color-mix(in srgb, var(--ring) 40%, var(--line));
+    color: var(--ring);
+  }
+  .project-select-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+  .project-select-action:disabled { opacity: .45; cursor: default; }
+  .project-select-desc {
+    margin: 6px 14px 4px;
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    line-height: 1.55;
+  }
+  .project-select-list {
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 2px 0 4px;
+    scrollbar-width: thin;
+  }
+  .project-select-empty {
+    margin: 0;
+    padding: 8px 14px 10px;
+    color: var(--fg-mute);
+    font-size: var(--fs-sm);
+  }
+  .project-select-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    margin: 0 6px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background-color 140ms var(--ease-out);
+  }
+  .project-select-item:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
+  .project-select-item + .project-select-item::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 8px;
+    right: 8px;
+    height: 1px;
+    background: var(--line-soft);
+    pointer-events: none;
+  }
+  .project-select-item.is-busy { cursor: progress; opacity: .7; }
+  .project-select-check {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--ring);
+    cursor: inherit;
+  }
+  .project-select-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--fg-mute);
+  }
+  .project-select-icon .ic { width: 15px; height: 15px; }
+  .project-select-item.is-on .project-select-icon { color: var(--ring); }
+  .project-select-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .project-select-name {
+    color: var(--fg);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .project-select-item:not(.is-on) .project-select-name { color: var(--fg-soft); font-weight: var(--fw-normal); }
+  .project-select-path {
+    color: var(--fg-mute);
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+  }
+  .project-select-path > span { direction: ltr; unicode-bidi: embed; }
+  .project-select-state {
+    flex: none;
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+  }
+  #settingsCardProjectsSection.is-target {
+    animation: project-select-target 1.2s var(--ease-out);
+  }
+  @keyframes project-select-target {
+    0%, 40% { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--ring); }
+    100% { box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 5%, transparent), 0 4px 12px color-mix(in srgb, var(--fg) 3.5%, transparent); }
+  }
+
+  /* 顶栏项目下拉底部的「管理项目…」 */
+  .project-manage-divider {
+    height: 1px;
+    margin: 5px 6px;
+    background: var(--line-soft);
+  }
+  .custom-select-option.project-manage-option {
+    justify-content: flex-start;
+    min-height: 32px;
+    color: var(--fg-soft);
+    font-size: var(--fs-sm);
+  }
+  .custom-select-option.project-manage-option:hover { color: var(--ring); }
+  .project-manage-option .ic { width: 14px; height: 14px; flex: none; }
+
+  /* 未启用任何项目时的空状态 */
+  .tree-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px var(--pad);
+  }
+  .tree-empty-state .hint { padding: 0; }
+  .tree-empty-action {
+    height: 28px;
+    padding: 0 11px;
+    border: 1px solid color-mix(in srgb, var(--ring) 45%, var(--line));
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--ring);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    cursor: pointer;
+  }
+  .tree-empty-action:hover { background: color-mix(in srgb, var(--ring) 18%, var(--bg)); }
+  .tree-empty-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
   /* Custom select (settings + topbar) */
   .custom-select { position: relative; }
@@ -2937,6 +3121,342 @@
       scroll-behavior: auto !important;
     }
   }
+
+  /* ============================================ settings redesign (sidebar) */
+  .settings-overlay { padding: 14px; }
+  .settings-dialog {
+    display: grid;
+    grid-template-columns: 172px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    width: min(820px, 100%);
+    height: min(640px, calc(100vh - 28px));
+    max-height: calc(100vh - 28px);
+    border-color: color-mix(in srgb, var(--fg) 10%, var(--line-soft));
+    border-radius: 14px;
+    background: var(--bg);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 3%, transparent), 0 24px 64px -12px rgba(0, 0, 0, .28), 0 8px 20px -8px rgba(0, 0, 0, .14);
+  }
+  html[data-theme="dark"] .settings-dialog {
+    border-color: color-mix(in srgb, var(--fg) 14%, transparent);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 28px 70px -12px rgba(0, 0, 0, .7);
+  }
+
+  /* left rail */
+  .settings-nav {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    padding: 14px 10px 12px;
+    overflow-y: auto;
+    border-right: 1px solid var(--line-soft);
+    background: color-mix(in srgb, var(--fg) 3%, var(--bg));
+  }
+  html[data-theme="dark"] .settings-nav { background: color-mix(in srgb, #000 22%, var(--bg)); }
+  .settings-nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 2px 8px 12px;
+    color: var(--fg);
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -.005em;
+  }
+  .settings-nav .settings-head-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--fg) 7%, transparent);
+    color: var(--fg-soft);
+    box-shadow: none;
+  }
+  .settings-nav .settings-head-mark .ic { width: 14px; height: 14px; }
+  .settings-nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    width: 100%;
+    height: 32px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg-soft);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+    line-height: 1;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+  }
+  .settings-nav-item:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 5.5%, transparent); color: var(--fg); border-color: transparent; }
+  .settings-nav-item[aria-selected="true"] {
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+    color: var(--fg);
+    font-weight: var(--fw-semibold);
+  }
+  html[data-theme="dark"] .settings-nav-item[aria-selected="true"] { background: color-mix(in srgb, var(--fg) 11%, transparent); }
+  .settings-nav-item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+  .settings-nav-icon { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--fg-mute); }
+  .settings-nav-icon .ic { width: 15px; height: 15px; }
+  .settings-nav-item[aria-selected="true"] .settings-nav-icon { color: var(--ring); }
+  .settings-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+  /* right pane */
+  .settings-main {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg);
+  }
+  .settings-head {
+    gap: 12px;
+    padding: 16px 22px 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .settings-title { font-size: calc(var(--fs-lg) + 3px); letter-spacing: -.012em; }
+  .settings-sub { margin-top: 2px; }
+  .settings-close { width: 28px; height: 28px; border-radius: 7px; color: var(--fg-mute); }
+  .settings-close:hover:not(:disabled) { color: var(--fg); }
+
+  .settings-body {
+    display: block;
+    padding: 18px 22px 24px;
+    background: var(--bg);
+    scrollbar-gutter: stable;
+  }
+  .settings-pane { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+  .settings-pane[hidden] { display: none; }
+
+  /* flat groups */
+  .settings-pane .settings-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .settings-pane .settings-card-head {
+    padding: 0 4px 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .settings-pane .settings-card-badge { display: none; }
+  .settings-pane .settings-card-title {
+    color: var(--fg-soft);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-semibold);
+    letter-spacing: .01em;
+  }
+  .settings-pane .settings-card-body {
+    padding: 0;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+  html[data-theme="dark"] .settings-pane .settings-card-body {
+    border-color: color-mix(in srgb, var(--fg) 10%, transparent);
+    background: color-mix(in srgb, var(--fg) 2.5%, var(--bg));
+  }
+
+  /* rows: label + helper on the left, control on the right */
+  .settings-pane .setting-row {
+    align-items: center;
+    gap: 18px;
+    min-height: 54px;
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: 0;
+  }
+  .settings-pane .setting-row:first-child { border-radius: 10px 10px 0 0; }
+  .settings-pane .setting-row:last-child { border-radius: 0 0 10px 10px; }
+  .settings-pane .setting-row:hover { background: color-mix(in srgb, var(--fg) 2.5%, transparent); }
+  .settings-pane .setting-row + .setting-row::before { left: 14px; right: 14px; }
+  .setting-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .settings-pane .setting-label {
+    flex: none;
+    color: var(--fg);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+    line-height: 1.4;
+  }
+  .setting-desc {
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+  }
+  .settings-pane .setting-control {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    gap: 8px;
+    max-width: 68%;
+  }
+  .settings-pane .setting-control .custom-select { flex: 0 1 230px; width: 230px; }
+  .settings-pane .custom-select-trigger {
+    min-height: 30px;
+    padding: 4px 8px 4px 11px;
+    border-color: var(--line);
+    border-radius: 8px;
+    box-shadow: 0 1px 1px color-mix(in srgb, var(--fg) 3%, transparent);
+  }
+  html[data-theme="dark"] .settings-pane .custom-select-trigger {
+    border-color: color-mix(in srgb, var(--fg) 14%, transparent);
+    background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+  }
+  .settings-pane .custom-select-chevron { background: transparent; }
+  .settings-pane .setting-control input[type="range"] { flex: 1 1 180px; width: 180px; min-width: 140px; }
+  .settings-pane .setting-value {
+    min-width: 0;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+    color: var(--fg-soft);
+    text-align: center;
+  }
+  .settings-pane .setting-reset { width: 26px; height: 26px; margin-left: 0; border-radius: 7px; }
+  .settings-overlay .seg { padding: 3px; border-radius: 9px; }
+  .settings-overlay .seg-thumb { top: 3px; bottom: 3px; border-radius: 6px; }
+  .settings-overlay .seg button { min-height: 26px; padding: 3px 10px; border-radius: 6px; }
+  html[data-theme="dark"] .settings-overlay .seg-thumb { background: color-mix(in srgb, var(--fg) 14%, var(--bg)); }
+  .settings-overlay .switch { width: 38px; height: 22px; background: color-mix(in srgb, var(--fg) 16%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 6%, transparent); }
+  .settings-overlay .switch::after { top: 2px; left: 2px; width: 18px; height: 18px; }
+  .settings-overlay .switch[aria-pressed="true"]::after { transform: translateX(16px); }
+  .settings-overlay .switch:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 22%, var(--bg)); }
+  .settings-overlay .switch[aria-pressed="true"],
+  .settings-overlay .switch[aria-pressed="true"]:hover:not(:disabled) { background: var(--ring); }
+
+  /* live preview strip */
+  .settings-pane .settings-card--preview .settings-card-head { padding-bottom: 8px; }
+  .settings-pane .settings-card--preview .settings-preview-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    padding: 0;
+    background: var(--bg-sunken);
+  }
+  html[data-theme="dark"] .settings-pane .settings-card--preview .settings-preview-body { background: color-mix(in srgb, #000 18%, var(--bg)); }
+  .settings-pane .settings-preview-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px 14px;
+  }
+  .settings-pane .settings-preview-row + .settings-preview-row {
+    margin-top: 0;
+    padding-top: 12px;
+    border-top: 0;
+    border-left: 1px solid var(--line-soft);
+  }
+  .settings-pane .settings-preview-tag {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-mute);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .settings-pane .settings-preview-tag.mono { background: none; color: var(--fg-mute); }
+  .settings-pane .settings-preview-text,
+  .settings-pane .settings-preview-code { width: 100%; border-radius: 4px; }
+  .settings-pane .settings-preview-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* projects */
+  .settings-pane .project-select-head { align-items: center; }
+  .settings-pane #settingsCardProjects { font-size: calc(var(--fs-md) + 1px); color: var(--fg); }
+  .settings-pane .project-select-summary { margin-left: 0; background: color-mix(in srgb, var(--fg) 5%, transparent); border-color: transparent; }
+  .settings-pane .project-select-action { height: 26px; border-radius: 7px; background: var(--bg); }
+  .settings-pane .project-select-desc {
+    margin: 0;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    background: color-mix(in srgb, var(--fg) 2%, transparent);
+    border-radius: 10px 10px 0 0;
+  }
+  .settings-pane .project-select-list { max-height: none; overflow: visible; padding: 0; }
+  .settings-pane .project-select-item {
+    gap: 11px;
+    min-height: 52px;
+    margin: 0;
+    padding: 9px 14px;
+    border-radius: 0;
+  }
+  .settings-pane .project-select-item:first-child { border-radius: 10px 10px 0 0; }
+  .settings-pane .project-select-item:last-child { border-radius: 0 0 10px 10px; }
+  .settings-pane .project-select-item + .project-select-item::before { left: 14px; right: 14px; }
+  .settings-pane .project-select-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+  }
+  .settings-pane .project-select-item.is-on .project-select-icon { background: var(--accent-soft); }
+  .settings-pane .project-select-item:not(.is-on) .project-select-path { opacity: .75; }
+  .settings-pane .project-select-path { direction: ltr; text-align: left; }
+  .settings-pane .setting-control input[type="range"] { min-width: 120px; }
+  .settings-pane .project-select-state { min-width: 0; }
+  .settings-pane .project-select-state:empty { display: none; }
+  .settings-pane .project-select-check {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    order: 5;
+    width: 36px;
+    height: 21px;
+    margin-left: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg) 16%, var(--bg));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 6%, transparent);
+    transition: background-color 160ms var(--ease-out);
+  }
+  .settings-pane .project-select-check::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .22), 0 0 0 1px rgba(0, 0, 0, .04);
+    transition: transform 180ms cubic-bezier(0.34, 1.2, 0.64, 1);
+  }
+  .settings-pane .project-select-check:checked { background: var(--ring); }
+  .settings-pane .project-select-check:checked::after { transform: translateX(15px); }
+  .settings-pane .project-select-check:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft), inset 0 0 0 1px var(--ring); }
+  .settings-pane .project-select-check:disabled { opacity: .55; }
+  .settings-pane .project-select-empty { padding: 18px 14px; text-align: center; }
+  #settingsCardProjectsSection.is-target { animation: none; }
+  #settingsCardProjectsSection.is-target .settings-card-body { animation: project-select-target-flat 1.2s var(--ease-out); }
+  @keyframes project-select-target-flat {
+    0%, 40% { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--ring); }
+    100% { box-shadow: none; }
+  }
+
+  /* footer */
+  .settings-foot {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding: 10px 16px 10px 18px;
+    background: color-mix(in srgb, var(--fg) 2%, var(--bg));
+  }
+  html[data-theme="dark"] .settings-foot { background: color-mix(in srgb, #000 16%, var(--bg)); }
+  .settings-foot button { height: 30px; padding: 0 14px; border-radius: 8px; }
+  .settings-foot .ghost { border: 1px solid var(--line); background: var(--bg); }
+  .settings-foot .ghost:hover:not(:disabled) { background: var(--bg-hover); }
 
   /* --------------------------------------------------- quick open (Ctrl+P) */
   /* 双击 Shift / Ctrl+P 都是浮层搜索，不压蒙层，编辑器保持原样。 */
@@ -4319,20 +4839,50 @@
     <div id="loadingLabel" class="app-load-label">加载中…</div>
   </div>
   <div id="settingsOverlay" class="overlay settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-    <div class="dialog settings-dialog">
-      <div class="settings-head">
-        <span class="settings-head-mark"><span class="ic-slot" data-icon="settings"></span></span>
-        <div class="settings-head-titles">
-          <div id="settingsTitle" class="settings-title">设置</div>
-          <div class="settings-sub">字体、主题与显示偏好</div>
+    <div class="dialog settings-dialog" data-settings-active="appearance">
+      <nav class="settings-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+        <div class="settings-nav-brand" aria-hidden="true">
+          <span class="settings-head-mark"><span class="ic-slot" data-icon="settings"></span></span>
+          <span class="settings-nav-brand-text">设置</span>
         </div>
-        <button id="settingsClose" type="button" class="ghost icon-only settings-close" title="关闭" aria-label="关闭设置">
-          <span class="ic-slot" data-icon="x"></span>
-        </button>
-      </div>
+        <button type="button" class="settings-nav-item" role="tab" id="settingsTabProjects" data-settings-tab="projects" aria-selected="false" aria-controls="settingsPaneProjects" tabindex="-1"><span class="settings-nav-icon"><span class="ic-slot" data-icon="folder"></span></span><span class="settings-nav-label">项目</span></button>
+        <button type="button" class="settings-nav-item" role="tab" id="settingsTabAppearance" data-settings-tab="appearance" aria-selected="true" aria-controls="settingsPaneAppearance" tabindex="0"><span class="settings-nav-icon"><span class="ic-slot" data-icon="layout-grid"></span></span><span class="settings-nav-label">外观</span></button>
+        <button type="button" class="settings-nav-item" role="tab" id="settingsTabEditor" data-settings-tab="editor" aria-selected="false" aria-controls="settingsPaneEditor" tabindex="-1"><span class="settings-nav-icon"><span class="ic-slot" data-icon="square-code"></span></span><span class="settings-nav-label">编辑器</span></button>
+        <button type="button" class="settings-nav-item" role="tab" id="settingsTabTerminal" data-settings-tab="terminal" aria-selected="false" aria-controls="settingsPaneTerminal" tabindex="-1"><span class="settings-nav-icon"><span class="ic-slot" data-icon="terminal"></span></span><span class="settings-nav-label">终端</span></button>
+      </nav>
 
-      <div class="settings-body">
-        <section class="settings-card settings-card--preview" aria-labelledby="settingsPreviewTitle">
+      <div class="settings-main">
+        <div class="settings-head">
+          <div class="settings-head-titles">
+            <div id="settingsTitle" class="settings-title">外观</div>
+            <div id="settingsSub" class="settings-sub">字体、字号、主题与界面显示</div>
+          </div>
+          <button id="settingsClose" type="button" class="ghost icon-only settings-close" title="关闭" aria-label="关闭设置">
+            <span class="ic-slot" data-icon="x"></span>
+          </button>
+        </div>
+
+        <div class="settings-body">
+        <div class="settings-pane" role="tabpanel" id="settingsPaneProjects" data-settings-pane="projects" aria-labelledby="settingsTabProjects" hidden>
+<section class="settings-card" id="settingsCardProjectsSection" aria-labelledby="settingsCardProjects">
+          <div class="settings-card-head project-select-head">
+            <span class="settings-card-badge"><span class="ic-slot" data-icon="folder"></span></span>
+            <h3 id="settingsCardProjects" class="settings-card-title">项目选择</h3>
+            <span id="projectSelectSummary" class="project-select-summary">已选 0 / 0 个项目</span>
+            <div class="project-select-actions">
+              <button id="projectSelectAllBtn" type="button" class="project-select-action">全选</button>
+              <button id="projectSelectNoneBtn" type="button" class="project-select-action">全不选</button>
+            </div>
+          </div>
+          <div class="settings-card-body">
+            <p class="project-select-desc">勾选要在 sidebench 中显示和使用的 Antigravity 项目。取消勾选的项目不会被加载，也不会为它启动语言服务；之后随时可以重新勾选。</p>
+            <div id="projectSelectItems" class="project-select-list" role="group" aria-labelledby="settingsCardProjects"></div>
+          </div>
+        </section>
+        </div>
+
+        <div class="settings-pane" role="tabpanel" id="settingsPaneAppearance" data-settings-pane="appearance" aria-labelledby="settingsTabAppearance">
+<section class="settings-card settings-card--preview" aria-labelledby="settingsPreviewTitle">
           <div class="settings-card-head">
             <span class="settings-card-badge"><span class="ic-slot" data-icon="eye"></span></span>
             <h3 id="settingsPreviewTitle" class="settings-card-title">预览</h3>
@@ -4349,14 +4899,14 @@
           </div>
         </section>
 
-        <section class="settings-card" aria-labelledby="settingsCardFont">
+<section class="settings-card" aria-labelledby="settingsCardFont">
           <div class="settings-card-head">
             <span class="settings-card-badge"><span class="ic-slot" data-icon="type"></span></span>
             <h3 id="settingsCardFont" class="settings-card-title">字体</h3>
           </div>
           <div class="settings-card-body">
             <div class="setting-row">
-              <span class="setting-label" id="setUiFontLabel">界面字体</span>
+              <div class="setting-copy"><span class="setting-label" id="setUiFontLabel">界面字体</span><span class="setting-desc">侧栏、列表和按钮等界面文字使用的字体</span></div>
               <div class="setting-control">
                 <div class="custom-select" id="setUiFont">
                   <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="setUiFontMenu" aria-labelledby="setUiFontLabel">
@@ -4369,7 +4919,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label" id="setCodeFontLabel">代码字体</span>
+              <div class="setting-copy"><span class="setting-label" id="setCodeFontLabel">代码字体</span><span class="setting-desc">编辑器、差异对比中代码使用的字体</span></div>
               <div class="setting-control">
                 <div class="custom-select" id="setCodeFont">
                   <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="setCodeFontMenu" aria-labelledby="setCodeFontLabel">
@@ -4384,14 +4934,14 @@
           </div>
         </section>
 
-        <section class="settings-card" aria-labelledby="settingsCardSize">
+<section class="settings-card" aria-labelledby="settingsCardSize">
           <div class="settings-card-head">
             <span class="settings-card-badge"><span class="ic-slot" data-icon="a-large-small"></span></span>
             <h3 id="settingsCardSize" class="settings-card-title">字号</h3>
           </div>
           <div class="settings-card-body">
             <div class="setting-row">
-              <label class="setting-label" for="setUiFontSize">界面字号</label>
+              <div class="setting-copy"><label class="setting-label" for="setUiFontSize">界面字号</label><span class="setting-desc">界面文字大小，默认跟随 Antigravity</span></div>
               <div class="setting-control">
                 <input id="setUiFontSize" type="range" min="11" max="18" step="1" aria-describedby="setUiFontSizeValue" />
                 <span id="setUiFontSizeValue" class="setting-value">自动</span>
@@ -4399,7 +4949,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <label class="setting-label" for="setCodeFontSize">代码字号</label>
+              <div class="setting-copy"><label class="setting-label" for="setCodeFontSize">代码字号</label><span class="setting-desc">代码文字大小，默认跟随界面字号</span></div>
               <div class="setting-control">
                 <input id="setCodeFontSize" type="range" min="10" max="20" step="1" aria-describedby="setCodeFontSizeValue" />
                 <span id="setCodeFontSizeValue" class="setting-value">跟随界面</span>
@@ -4409,14 +4959,14 @@
           </div>
         </section>
 
-        <section class="settings-card" aria-labelledby="settingsCardUi">
+<section class="settings-card" aria-labelledby="settingsCardUi">
           <div class="settings-card-head">
             <span class="settings-card-badge"><span class="ic-slot" data-icon="layout-grid"></span></span>
             <h3 id="settingsCardUi" class="settings-card-title">界面</h3>
           </div>
           <div class="settings-card-body">
             <div class="setting-row">
-              <span class="setting-label">界面密度</span>
+              <div class="setting-copy"><span class="setting-label">界面密度</span><span class="setting-desc">列表和文件树每一行的高度</span></div>
               <div class="setting-control">
                 <div id="setDensity" class="seg" role="group" aria-label="界面密度">
                   <span class="seg-thumb" aria-hidden="true"></span>
@@ -4428,7 +4978,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">主题</span>
+              <div class="setting-copy"><span class="setting-label">主题</span><span class="setting-desc">浅色或深色，默认跟随 Antigravity</span></div>
               <div class="setting-control">
                 <div id="setTheme" class="seg" role="group" aria-label="主题">
                   <span class="seg-thumb" aria-hidden="true"></span>
@@ -4440,7 +4990,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">文件图标</span>
+              <div class="setting-copy"><span class="setting-label">文件图标</span><span class="setting-desc">文件树中文件和文件夹的图标风格</span></div>
               <div class="setting-control">
                 <div id="setIconTheme" class="seg seg-compact" role="group" aria-label="文件图标">
                   <span class="seg-thumb" aria-hidden="true"></span>
@@ -4453,7 +5003,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <label class="setting-label" for="setIconContrast" title="浅色界面下按此对比度压深彩色图标">浅色对比度</label>
+              <div class="setting-copy"><label class="setting-label" for="setIconContrast" title="浅色界面下按此对比度压深彩色图标">浅色对比度</label><span class="setting-desc">浅色界面下彩色图标的深浅程度</span></div>
               <div class="setting-control">
                 <input id="setIconContrast" type="range" min="1.4" max="5.5" step="0.1" aria-describedby="setIconContrastValue" />
                 <span id="setIconContrastValue" class="setting-value">3.2:1</span>
@@ -4462,29 +5012,31 @@
             </div>
           </div>
         </section>
+        </div>
 
-        <section class="settings-card" aria-labelledby="settingsCardEditor">
+        <div class="settings-pane" role="tabpanel" id="settingsPaneEditor" data-settings-pane="editor" aria-labelledby="settingsTabEditor" hidden>
+<section class="settings-card" aria-labelledby="settingsCardEditor">
           <div class="settings-card-head">
             <span class="settings-card-badge"><span class="ic-slot" data-icon="square-code"></span></span>
             <h3 id="settingsCardEditor" class="settings-card-title">编辑器</h3>
           </div>
           <div class="settings-card-body">
             <div class="setting-row">
-              <span class="setting-label">自动换行</span>
+              <div class="setting-copy"><span class="setting-label">自动换行</span><span class="setting-desc">一行代码过长时自动折到下一行显示</span></div>
               <div class="setting-control">
                 <button id="setWordWrap" type="button" class="switch" aria-pressed="false" aria-label="自动换行"></button>
                 <button type="button" class="setting-reset" data-reset="editor.wordWrap" title="恢复默认" aria-label="自动换行恢复默认"></button>
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">显示小地图</span>
+              <div class="setting-copy"><span class="setting-label">显示小地图</span><span class="setting-desc">在编辑器右侧显示代码缩略图</span></div>
               <div class="setting-control">
                 <button id="setMinimap" type="button" class="switch" aria-pressed="false" aria-label="显示小地图"></button>
                 <button type="button" class="setting-reset" data-reset="editor.minimap" title="恢复默认" aria-label="小地图恢复默认"></button>
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">制表符宽度</span>
+              <div class="setting-copy"><span class="setting-label">制表符宽度</span><span class="setting-desc">一个 Tab 缩进对应的空格数</span></div>
               <div class="setting-control">
                 <div id="setTabSize" class="seg" role="group" aria-label="制表符宽度">
                   <span class="seg-thumb" aria-hidden="true"></span>
@@ -4495,7 +5047,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">字体连字</span>
+              <div class="setting-copy"><span class="setting-label">字体连字</span><span class="setting-desc">把箭头、不等号等组合符号显示为连写字形</span></div>
               <div class="setting-control">
                 <button id="setLigatures" type="button" class="switch" aria-pressed="false" aria-label="字体连字"></button>
                 <button type="button" class="setting-reset" data-reset="editor.ligatures" title="恢复默认" aria-label="字体连字恢复默认"></button>
@@ -4503,15 +5055,17 @@
             </div>
           </div>
         </section>
+        </div>
 
-        <section class="settings-card" aria-labelledby="settingsCardTerminal">
+        <div class="settings-pane" role="tabpanel" id="settingsPaneTerminal" data-settings-pane="terminal" aria-labelledby="settingsTabTerminal" hidden>
+<section class="settings-card" aria-labelledby="settingsCardTerminal">
           <div class="settings-card-head">
             <span class="settings-card-badge"><span class="ic-slot" data-icon="terminal"></span></span>
             <h3 id="settingsCardTerminal" class="settings-card-title">终端</h3>
           </div>
           <div class="settings-card-body">
             <div class="setting-row">
-              <span class="setting-label">终端主题</span>
+              <div class="setting-copy"><span class="setting-label">终端主题</span><span class="setting-desc">终端的配色，默认跟随界面主题</span></div>
               <div class="setting-control">
                 <div id="setTerminalTheme" class="seg" role="group" aria-label="终端主题">
                   <span class="seg-thumb" aria-hidden="true"></span>
@@ -4523,7 +5077,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label" id="setTerminalFontLabel">终端字体</span>
+              <div class="setting-copy"><span class="setting-label" id="setTerminalFontLabel">终端字体</span><span class="setting-desc">终端文字使用的字体</span></div>
               <div class="setting-control">
                 <div class="custom-select" id="setTerminalFont">
                   <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="setTerminalFontMenu" aria-labelledby="setTerminalFontLabel">
@@ -4536,7 +5090,7 @@
               </div>
             </div>
             <div class="setting-row">
-              <label class="setting-label" for="setTerminalFontSize">终端字号</label>
+              <div class="setting-copy"><label class="setting-label" for="setTerminalFontSize">终端字号</label><span class="setting-desc">终端文字大小，默认跟随 Windows Terminal</span></div>
               <div class="setting-control">
                 <input id="setTerminalFontSize" type="range" min="9" max="24" step="1" aria-describedby="setTerminalFontSizeValue" />
                 <span id="setTerminalFontSizeValue" class="setting-value">跟随终端</span>
@@ -4545,6 +5099,8 @@
             </div>
           </div>
         </section>
+        </div>
+        </div>
       </div>
 
       <div class="settings-foot">

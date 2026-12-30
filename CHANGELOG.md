@@ -4,6 +4,20 @@ Every published version of antigravity-sidebench, newest first. The release
 workflow reads this file, so GitHub releases and both sites stay in sync.
 `npm run changelog` regenerates the site data after an edit.
 
+## 0.2.01 — 2026-12-30
+
+### English
+- **Choose which projects sidebench uses**: Settings has a Projects page that lists every Antigravity project. Check the ones to show, or use Select all and Select none. An unchecked project is hidden from the project dropdown, file tree, `Ctrl+P`, global search and the terminal folder list, as if it were not there. A language server started only for that project is stopped to release memory; if a folder is still used by another enabled project, that server stays running. The choice is saved in sidebench’s own settings and does not change Antigravity’s project files. A project can be checked again later. Manage projects… at the bottom of the top-bar project dropdown opens this page. If the current project has unsaved changes, disabling it asks for confirmation first.
+- **Redesigned settings page**: Settings now uses a left navigation with Projects, Appearance, Editor and Terminal, and shows the current section on the right. The heavy cards are replaced by flat grouped rows. The Appearance page shows a live preview of the interface and code.
+- **Global sidebar only**: the plugin now registers only the global entry, and no longer appears in the sidebar of each project conversation.
+- **Inline Git revert panel**: the panel follows the VS Code style, including the blue border for modified changes, and has a little spacing on all four sides. Added changes stay green and deleted changes stay red. The panel stays narrow enough that Revert Change and Close remain visible.
+
+### 中文
+- **选择 sidebench 要使用的项目**：设置里新增「项目」页，列出全部 Antigravity 项目。勾选要显示的项目，也可以「全选」或「全不选」。没勾选的项目不会出现在项目下拉框、文件树、`Ctrl+P`、全局搜索和终端文件夹列表里，就像不存在一样。只为该项目启动的语言服务会关闭并释放内存；如果某个文件夹仍被另一个已启用的项目使用，对应的语言服务会保留。选择只保存在 sidebench 自己的设置里，不会修改 Antigravity 的项目文件，之后随时可以重新勾选。顶栏项目下拉框底部的「管理项目…」会直接打开这一页。如果当前项目有未保存的修改，停用前会先确认。
+- **重新设计设置页**：设置改为左侧导航，分为「项目」「外观」「编辑器」「终端」，右侧显示当前分区。原来厚重的卡片改为扁平分组。外观页会显示界面和代码的实时预览。
+- **只出现在全局侧栏**：插件现在只注册全局入口，不再出现在各个项目对话的侧栏里。
+- **编辑器内的 Git 撤回面板**：面板按 VS Code 的样式显示，修改类改动使用蓝色边框，四周留有一点间距。新增仍为绿色，删除仍为红色。面板宽度会收住，「撤回更改」和「关闭」保持可见。
+
 ## 0.2.0 — 2026-12-29
 
 ### English

@@ -94,7 +94,7 @@ export const COPY: Record<Lang, Copy> = {
         badge: 'Option 1 · Agent',
         title: 'Ask your agent to install',
         intro: 'Copy this paragraph and send it to the agent in Antigravity:',
-        prompt: 'Please install the antigravity-sidebench plugin:\n1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip\n2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\\.gemini\\config\\plugins; macOS / Linux: ~/.gemini/config/plugins)\n3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules\n4. If an older version already exists, overwrite it; do not run npm install or build\n5. When done, remind me to restart Antigravity and enable antigravity-sidebench',
+        prompt: 'Please install the antigravity-sidebench plugin:\n1. Download https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip\n2. Unzip it into the Antigravity plugins folder (Windows: %USERPROFILE%\\.gemini\\config\\plugins; macOS / Linux: ~/.gemini/config/plugins)\n3. The final folder must be antigravity-sidebench and contain plugin.json, dist/app.html and a complete node_modules\n4. If an older version already exists, overwrite it; do not run npm install or build\n5. When done, remind me to restart Antigravity and enable antigravity-sidebench',
       },
       pkg: {
         badge: 'Option 2 · Prebuilt package (recommended)',
@@ -200,7 +200,7 @@ export const COPY: Record<Lang, Copy> = {
         badge: '方式一 · 交给 Agent',
         title: '交给你的 Agent 安装',
         intro: '复制下面这段话发给 Antigravity 里的 Agent：',
-        prompt: '请帮我安装 antigravity-sidebench 插件：\n1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip\n2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\\.gemini\\config\\plugins；macOS / Linux：~/.gemini/config/plugins）\n3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules\n4. 已有旧版本直接覆盖，不要执行 npm install 或构建\n5. 装好后提醒我重启 Antigravity 并启用 antigravity-sidebench',
+        prompt: '请帮我安装 antigravity-sidebench 插件：\n1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip\n2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\\.gemini\\config\\plugins；macOS / Linux：~/.gemini/config/plugins）\n3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules\n4. 已有旧版本直接覆盖，不要执行 npm install 或构建\n5. 装好后提醒我重启 Antigravity 并启用 antigravity-sidebench',
       },
       pkg: {
         badge: '方式二 · 预构建包（推荐）',

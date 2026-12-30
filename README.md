@@ -21,11 +21,14 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 - **图片、SVG 与 README 预览**：png/jpg/gif/webp/bmp/ico/avif 图片在面板内直接查看（透明棋盘格、点击切换适应窗口与 1:1）；`.svg` 与 README 默认渲染并可一键切回源码，其他 Markdown 默认源码；README 里的相对与外部图片都会就地显示。
 - **保存、Diff 与 Git**：`Ctrl+S` 经由本地 MCP 服务写入，写前校验内容哈希，外部改动不会被静默覆盖；如果保存时磁盘上的文件已被修改，本次不会写入，可选择比较、用我的内容覆盖、放弃我的修改并载入磁盘内容或取消，文件已被删除时可用编辑器里的内容重新创建；工作区改动用 diff2html 渲染，可查看单文件历史与提交内容；每个是仓库的项目文件夹单独识别，支持状态、暂存/取消暂存、提交、拉取/推送、单文件撤销、分支与切换。
 - **外部修改自动刷新**：面板大约每 1.5 秒检查一次磁盘，切回面板时也会再查一次。当前文件没有未保存修改时，外部改动会自动重新载入，并尽量保持光标和滚动位置；有未保存修改时不会覆盖正在编辑的内容，编辑器上方会出现提示，可以比较两边，或在确认后重新加载磁盘内容。其他已打开且没有未保存修改的标签，切回去时显示磁盘上的新内容；文件树会跟上外部的新增、删除和重命名，并保留展开状态和滚动位置。
-- **编辑器内的 Git 改动标记**：打开有改动的文件时，新增、修改和删除会直接标在行号旁边：绿色为新增，蓝色为修改，红色小三角表示此处删除了若干行；已暂存的改动以较浅的颜色显示。点击标记可在文件里查看这一处的旧内容和当前内容，并用「撤回更改」只撤回这一处。撤回只改编辑器，文件变为未保存，可用 `Ctrl+Z` 撤销，不会直接写入磁盘或提交。未跟踪、被忽略、有冲突、二进制的文件，以及不在 Git 仓库中的文件，不显示这些标记。
+- **编辑器内的 Git 改动标记**：打开有改动的文件时，新增、修改和删除会直接标在行号旁边：绿色为新增，蓝色为修改，红色小三角表示此处删除了若干行；已暂存的改动以较浅的颜色显示。点击标记可在文件里查看这一处的旧内容和当前内容，并用「撤回更改」只撤回这一处。撤回只改编辑器，文件变为未保存，可用 `Ctrl+Z` 撤销，不会直接写入磁盘或提交。撤回面板按 VS Code 的样式显示，四周留有间距；修改类改动的边框为蓝色，新增为绿色，删除为红色。未跟踪、被忽略、有冲突、二进制的文件，以及不在 Git 仓库中的文件，不显示这些标记。
 - **内嵌终端**：真实的 PTY，运行 PowerShell 7（`pwsh`），可开多个标签，主题与字体独立配置，与 Agent 会话无关。
 - **快速打开与搜索替换**：`Ctrl+P` 跳转到当前项目任意文件（含可预览图片）；双击 `Shift` 打开「文件 + 代码」搜索，支持切换当前项目 / 所有项目、区分大小写（默认智能大小写）、全字匹配、正则与包含/排除 glob，支持单条、按文件与全部替换；全部替换前会确认受影响文件与命中数，写前校验哈希并生成可一键撤回的快照。
 - **代码大纲与语言服务（LSP）**：编辑器内可收起的「大纲 / 问题」抽屉，点击符号或问题即可跳转；`Ctrl+Shift+O` 呼出快速符号跳转。不内置语言服务器，也不扫描系统 `PATH`：优先使用项目自身已安装的服务器（项目 `node_modules` 或 Python 虚拟环境），也可用 `SIDEBENCH_LSP_<LANGUAGE>` 覆盖。未检测到服务器时降级为内置单文件大纲，并可在状态栏「一键安装」按需安装 `typescript-language-server` + TypeScript、Pyright、`@vue/language-server` 到独立用户数据目录（各语言独立隔离并持久记录依赖，插件升级/重装不受影响，安装新语言不会卸载已有语言服务器；Go / Rust 分别通过 `go install` / `rustup` 安装并存入该目录）。支持转到定义（`F12` / `Ctrl+Click`，未打开的目标文件会自动加载）、查找引用（`Shift+F12`）、悬停信息、文档大纲与诊断；未保存的编辑内容会实时同步给语言服务器。
 - **Git 远端同步与历史**：面板自动在后台执行 `git fetch` 检查远端新提交（无需手动操作）。当远端领先时，分支选择器显示 `↓n` 徽标，源代码管理面板与历史页面顶部都会出现「远端有 N 个新提交」的提醒。需要拉取时点击统一入口「拉取」即可（源代码管理操作区固定保留「拉取」按钮；历史页面在检测到远端新提交时于提醒横幅显示唯一「拉取」按钮），拉取结果会明确提示拉取了多少个新提交、是否已是最新或具体失败原因，并自动重载受影响的已打开文件。历史页面支持「本地 / 远端 / 全部」三种视图，标注分支/tag 引用及「远端未拉取」标签。
+- **项目选择**：在设置的「项目」页勾选要在 sidebench 中显示和使用的 Antigravity 项目，也可以用「全选」「全不选」。没勾选的项目不会出现在项目下拉框、文件树、`Ctrl+P`、全局搜索和终端文件夹列表里，为它启动的语言服务会关闭并释放内存；如果某个文件夹仍被另一个已启用的项目使用，对应的语言服务会保留。选择只保存在 sidebench 自己的设置里，不会修改 Antigravity 的项目文件，之后随时可以重新勾选。顶栏项目下拉框底部的「管理项目…」会直接打开这一页。
+- **设置页**：左侧按「项目」「外观」「编辑器」「终端」分区，右侧显示当前分区。外观页顶部有界面和代码的实时预览。
+- **只出现在全局侧栏**：插件只注册全局入口，不再出现在各个项目对话的侧栏里。
 - **外观设置**：界面/代码字体、字号、密度、明暗主题（默认跟随 Antigravity）、编辑器与终端选项，每一项都能单独恢复默认。
 - **对 Agent 友好**：`open_editor`、`load_all`、`read_file`、`read_image`、`save_file`、`create_file`、`terminal_*`、`git_*`、`settings_*` 等工具，让 Agent 在对话里完成同样的操作。
 
@@ -44,7 +47,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 ```text
 请帮我安装 antigravity-sidebench 插件：
-1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip
+1. 下载 https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip
 2. 解压到 Antigravity 插件目录（Windows：%USERPROFILE%\.gemini\config\plugins；macOS / Linux：~/.gemini/config/plugins）
 3. 最终目录名是 antigravity-sidebench，里面要有 plugin.json、dist/app.html 和完整的 node_modules
 4. 已有旧版本直接覆盖，不要执行 npm install 或构建
@@ -55,7 +58,7 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
 预构建包（7.3 MB）已包含构建好的面板和运行依赖，解压即用，不需要 `npm install`，也不需要构建。语言服务器未内置，需要时可在面板一键安装。
 
-1. 下载 [antigravity-sidebench-0.2.0-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.0/antigravity-sidebench-0.2.0-plugin.zip) 并保存到插件目录（目录不存在就先创建）：
+1. 下载 [antigravity-sidebench-0.2.01-plugin.zip](https://github.com/forestmoonkeke/antigravity-sidebench/releases/download/v0.2.01/antigravity-sidebench-0.2.01-plugin.zip) 并保存到插件目录（目录不存在就先创建）：
    - Windows：`%USERPROFILE%\.gemini\config\plugins`
    - macOS / Linux：`~/.gemini/config/plugins`
 2. 解压到插件目录（压缩包内已包含 `antigravity-sidebench/` 这一层；若下载到了别处，把压缩包移到插件目录，或把命令里的文件名改成实际路径）：
@@ -64,14 +67,14 @@ antigravity-sidebench 是一个 [Antigravity](https://antigravity.google) 插件
 
    ```powershell
    cd $HOME\.gemini\config\plugins
-   Expand-Archive antigravity-sidebench-0.2.0-plugin.zip . -Force
+   Expand-Archive antigravity-sidebench-0.2.01-plugin.zip . -Force
    ```
 
    macOS / Linux：
 
    ```bash
    cd ~/.gemini/config/plugins
-   unzip -o -q antigravity-sidebench-0.2.0-plugin.zip
+   unzip -o -q antigravity-sidebench-0.2.01-plugin.zip
    ```
 
 3. 重启 Antigravity，打开 **Customizations → Plugins**，启用 **antigravity-sidebench**。

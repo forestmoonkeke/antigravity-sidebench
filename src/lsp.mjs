@@ -934,6 +934,33 @@ export function closeAllLspSessions() {
   sessionPromises.clear();
 }
 
+/**
+ * Shut down language servers whose workspace root is no longer covered by any
+ * enabled project folder, so their child processes (tsserver etc.) release memory.
+ * A root stays alive while any enabled folder equals it or contains it, which
+ * keeps servers for folders shared by several projects.
+ */
+export function pruneLanguageServers(allowedRoots = []) {
+  const allowed = [...new Set((allowedRoots || []).map((root) => normalizePathKey(root)).filter(Boolean))];
+  const covered = (root) => {
+    const key = normalizePathKey(root || '');
+    if (!key) return allowed.length > 0;
+    return allowed.some((folder) => key === folder || key.startsWith(`${folder}/`));
+  };
+  const stopped = [];
+  for (const [skey, session] of [...sessions.entries()]) {
+    if (covered(session.root)) continue;
+    sessions.delete(skey);
+    try {
+      session.dispose();
+    } catch {
+      /* already gone */
+    }
+    stopped.push({ key: session.key, root: session.root });
+  }
+  return stopped;
+}
+
 /** Drop cached spawn failures after a language server was installed or repaired. */
 export function clearLspFailures(key = '') {
   const prefix = String(key || '').trim().toLowerCase();
